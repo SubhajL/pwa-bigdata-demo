@@ -36,5 +36,25 @@ affected-customer panel stays visibly next to the real geometry") without the su
 
 ## Post-merge
 
-Re-run the full `PIPE_GIS_ENABLED=1` `demo-acceptance-3x` → expect 37 pass ×3 → ACCEPTED (the
-PIPE_GIS=1 Gate A2 evidence at the new SHA + bundle hash `566a6b1d…`).
+Re-ran the full `PIPE_GIS_ENABLED=1` `demo-acceptance-3x` at the merged SHA `b8cad1b`:
+**✓ ACCEPTED — 3 consecutive runs (exit 0 @ 119/122/121s), 37 passed each** (31 core + all six
+real-geometry GIS proofs, was 31 pass/6 skip at `PIPE_GIS_ENABLED=0`). Manifest
+`demo-acceptance/v2`, `dirty:false`, artifact `43abe804…`, bundle hash `566a6b1d…`. Archived at
+`/tmp/pwa-gis1-evidence/acceptance-20260809T003530Z-b8cad1beacf5-warm-66126.json`. Demo restored to
+normal baseline afterward.
+
+## Codex Tier-2 confirmation (post-merge)
+
+The standing Tier-2 reviewer is **Codex `gpt-5.6-sol`**; during the QCHECK above it was terminated
+mid-run twice (transient environment kills, not findings), so Opus stood in per the substitution
+ladder. On operator request the actual **Codex Tier-2** was re-run post-merge over the exact PR-#50
+range (`git diff 383859a..b8cad1b`) and returned **NO FINDINGS ABOVE LOW — round is DRY**, agreeing
+with the Opus substitute:
+
+- `{ exact: true }` is correct — the `ImpactPanel` CardTitle (`ImpactPanel.tsx:34`) is exactly the
+  phrase; the longer drawer trigger (`:59`) is a legitimate tested element; the GIS view
+  intentionally renders `ImpactPanel` beside the map (`OperationsTwinScreen.tsx:636`). **No product
+  defect masked.**
+- Assertion intent preserved in both specs; no other shared-label `getByText` substring ambiguity
+  under `e2e/tests/`; the `SIMULATED IMPACT` checks stay drawer-scoped. No false-pass/false-fail;
+  exact-match correctly excludes the button and the `AffectedCustomerDrawer` heading. Test-only scope.
