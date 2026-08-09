@@ -32,9 +32,8 @@ on re-apply (previous demo rows are simply part of the observed count).
 **Conservation.** `ledger == telemetry + dead_letter` is published live to a judge, so
 every telemetry row is written with its ledger row in one transaction, both stamped
 `source='DEMO'` (`infra/db/005_row_provenance.sql`) — which is also what makes `normal`'s
-cleanup safe and exact, mirroring the backfill's provenance-keyed delete. A demo dead
-letter's ledger row is stamped `source='DEMO_DLQ'` instead: dead_letter has no provenance
-column, so that pair is never deleted — permanent evidence, like any real dead letter.
+cleanup safe and exact, mirroring the backfill's provenance-keyed delete. Item 1.5 does
+not use this direct-database engine: its one bad message traverses MQTT ingestion.
 
 Every value injected here is SIMULATED, and every row says so in its stored raw payload.
 """
@@ -61,14 +60,8 @@ logger = logging.getLogger(__name__)
 
 #: Provenance stamped on injected telemetry+ledger pairs; `normal` deletes exactly these.
 DEMO_SOURCE: Final = "DEMO"
-#: Provenance for a demo dead letter's ledger row. NEVER deleted — dead_letter has no
-#: source column, so deleting the ledger side would orphan the pair and break conservation.
-DEMO_DLQ_SOURCE: Final = "DEMO_DLQ"
 #: The demonstrated pump (the only pump placed on the seeded schematic).
 DEFAULT_TARGET: Final = "P-2"
-#: Deliberately unknown asset id for the DLQ scenario. Distinct from the simulator's
-#: BAD_ASSET_ID so demo-injected dead letters are tellable apart in the browser.
-DEMO_BAD_ASSET_ID: Final = "PWA-DEMO-UNKNOWN-000"
 
 #: Wear rates for the two trajectories. 0.34 matches the backfill's P-2 override: scores
 #: ≈32 (critical, comfortably under the 40 gate) while staying PRE-failure over the
@@ -101,16 +94,9 @@ _LEDGER_INSERT = """
 INSERT INTO ingress_ledger (message_id, run_id, outcome, raw, source)
 VALUES (%s, %s, %s, %s, %s)
 """
-#: The dead-letter path checks the RETURNING row before writing its pair, so tolerating
-#: a redelivered/duplicate id is safe there — same idiom as `db.disposition`.
-_LEDGER_INSERT_DLQ = _LEDGER_INSERT + "ON CONFLICT (message_id) DO NOTHING RETURNING message_id"
 _TELEMETRY_INSERT = """
 INSERT INTO telemetry (ts, asset_id, signal, value, message_id, run_id, source)
 VALUES (%s, %s, %s, %s, %s, %s, %s)
-"""
-_DLQ_INSERT = """
-INSERT INTO dead_letter (message_id, run_id, asset_id, reason, raw)
-VALUES (%s, %s, %s, %s, %s)
 """
 #: Bucket in explicit UTC so the keys equal hours computed with `timedelta` below,
 #: whatever timezone the session happens to run in.
@@ -287,8 +273,6 @@ def apply_scenario(
     """
     if now.tzinfo is None:
         raise ValueError("now must be timezone-aware")
-    if mode == "bad_asset":
-        return _inject_dead_letter(pool, now=now, run_id=run_id)
     # `bearing_anomaly` rides the HEALTHY trajectory on purpose: its whole point is that
     # the pinned bearing buckets are the window's ONE deviating feature family, so the
     # model's local attribution names the bearing — see `scenario_trajectory`.
@@ -393,33 +377,6 @@ def _delete_target_demo(conn: Connection[Any], target: str) -> int:
             (DEMO_SOURCE, target),
         )
         return cur.rowcount
-
-
-def _inject_dead_letter(
-    pool: ConnectionPool, *, now: datetime, run_id: str
-) -> ScenarioResult:
-    """One unknown-asset message into the DLQ — ledger and dead_letter in one transaction."""
-    message_id = f"{run_id}:bad-asset"
-    payload = {
-        "message_id": message_id,
-        "run_id": run_id,
-        "ts": now.isoformat(),
-        "asset_id": DEMO_BAD_ASSET_ID,
-        "signal": "pressure_bar",
-        "value": 3.1,
-        "demo": True,
-        "simulated": True,
-    }
-    raw = encode_raw(payload)
-    reason = f"unknown asset_id {DEMO_BAD_ASSET_ID!r}"
-    with pool.connection() as conn, conn.transaction(), conn.cursor() as cur:
-        cur.execute(_LEDGER_INSERT_DLQ, (message_id, run_id, "DLQ", raw, DEMO_DLQ_SOURCE))
-        stored = cur.fetchone() is not None
-        if stored:
-            cur.execute(_DLQ_INSERT, (message_id, run_id, DEMO_BAD_ASSET_ID, reason, raw))
-    return ScenarioResult(
-        run_id=run_id, events=[], injected=0, dead_letters=1 if stored else 0, removed=0
-    )
 
 
 def _solved_rows(

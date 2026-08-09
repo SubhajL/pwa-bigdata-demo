@@ -105,8 +105,10 @@ describe("T13 DlqTable rows / empty / paginate", () => {
   it("renders rows with null→— and serialised raw, the total, and a next control", () => {
     render(<DlqTable page={dlqPage} total={58} offset={0} loading={false} onPrev={() => {}} onNext={() => {}} />);
     expect(screen.getAllByTestId("dlq-row")).toHaveLength(2);
-    expect(screen.getByText("—")).toBeInTheDocument(); // null asset_id
+    expect(screen.getAllByText("—").length).toBeGreaterThanOrEqual(1); // null run/asset ids
     expect(screen.getByText(/unknown asset_id/)).toBeInTheDocument();
+    expect(screen.getByText("r")).toBeInTheDocument();
+    expect(screen.getAllByTestId("dlq-row")[0]).toHaveAttribute("data-run-id", "r");
     expect(screen.queryByText(/\[object Object\]/)).toBeNull(); // raw serialised, not stringified object
     expect(screen.getByText(/\{"a":1\}/)).toBeInTheDocument(); // the actual serialised raw value
     expect(screen.getByText(/58/)).toBeInTheDocument(); // total from conservation

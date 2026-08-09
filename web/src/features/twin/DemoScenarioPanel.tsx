@@ -17,7 +17,6 @@ const SCENARIOS: ReadonlyArray<{ mode: DemoMode; label: string }> = [
   // A SECOND, differently-caused anomaly (hot bearing on a healthy baseline), so RCA can
   // show a judge the top cause CHANGING with the induced fault (PR-E, item 3.6).
   { mode: "bearing_anomaly", label: "จำลองลูกปืนร้อนผิดปกติ" },
-  { mode: "bad_asset", label: "จำลองข้อมูลเสีย (DLQ)" },
   { mode: "normal", label: "คืนสู่สภาวะปกติ" },
 ];
 
@@ -31,10 +30,8 @@ const SCENARIOS: ReadonlyArray<{ mode: DemoMode; label: string }> = [
  * rows it wrote. The twin itself is NOT touched from here — rows are inserted directly
  * into the database (`api/app/demo.py`): telemetry scenarios steer the same tables the
  * real scoring loop reads (ledger+telemetry pairs stamped `source='DEMO'`, swept by
- * `normal`), and `bad_asset` writes one dead-letter row as a demo visual (its ledger row
- * is `source='DEMO_DLQ'`, deliberately permanent). Nothing here traverses the MQTT
- * consumer — the scored item-1.5 validation proof stays the simulator's real publish
- * (`make demo-scenario MODE=bad_asset`).
+ * `normal`). Item 1.5 is intentionally absent from this direct-database panel: its sole
+ * path is `make demo-scenario MODE=bad_asset`, which publishes through MQTT.
  */
 export function DemoScenarioPanel({ target = "P-2" }: DemoScenarioPanelProps): JSX.Element | null {
   const [status, setStatus] = useState<DemoStatus | null>(null);

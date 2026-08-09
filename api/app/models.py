@@ -80,15 +80,15 @@ class TwinEvent(BaseModel):
 #: The demo director's vocabulary (P0 scenario API). `anomaly`/`pressure_drop` steer the
 #: target's feature window onto a WORN trajectory; `bearing_anomaly` rides the HEALTHY
 #: trajectory with the bearing pinned above band (its one deviating signal IS the cause —
-#: PR-E, item 3.6 discrimination); `normal` steers healthy; `bad_asset` dead-letters one
-#: unknown-asset message.
-DemoMode = Literal["anomaly", "pressure_drop", "bad_asset", "normal", "bearing_anomaly"]
+#: PR-E, item 3.6 discrimination); `normal` steers healthy. Item 1.5 is deliberately
+#: outside this direct-database API: its one bad message must traverse MQTT ingestion.
+DemoMode = Literal["anomaly", "pressure_drop", "normal", "bearing_anomaly"]
 
 
 class DemoScenarioRequest(BaseModel):
     """`POST /api/demo/scenario` — deterministic, targeted demo trigger (P0).
 
-    Environment-gated by `DEMO_CONTROLS=1`; `target` is ignored by `bad_asset`.
+    Environment-gated by `DEMO_CONTROLS=1`.
     """
 
     mode: DemoMode
@@ -110,11 +110,7 @@ class DemoScenarioResponse(BaseModel):
 
 
 class DemoStatusResponse(BaseModel):
-    """Whether demo controls are on, and the newest TELEMETRY-injection run.
-
-    `bad_asset` writes no telemetry (its evidence is the DLQ), so it does not move
-    `active_run_id` — the field answers "which scenario steers the twin now".
-    """
+    """Whether demo controls are on, and the newest TELEMETRY-injection run."""
 
     enabled: bool
     active_run_id: str | None = None

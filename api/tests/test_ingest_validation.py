@@ -78,7 +78,7 @@ def test_validate_accepts_a_known_asset() -> None:
 
 
 def test_validate_rejects_an_unknown_asset_id() -> None:
-    """The headline R1.5 case: the simulator's BAD_ASSET fault mode."""
+    """The headline R1.5 case: one MQTT envelope has an unknown Asset ID."""
     with pytest.raises(MessageRejected) as exc:
         validate(_payload(asset_id="PWA-UNKNOWN-DEVICE-000"), KNOWN)
 

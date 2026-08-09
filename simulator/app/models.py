@@ -18,12 +18,10 @@ Signal = Literal["pressure_bar", "flow_m3h", "power_kw", "vibration", "bearing_t
 
 
 class FaultMode(str, Enum):
-    """Injectable fault classes — the three failure modes slice S2 must survive."""
+    """Continuous signal modes for the long-running telemetry publisher."""
 
     NORMAL = "normal"
     ANOMALY = "anomaly"
-    BAD_ASSET = "bad_asset"
-    MALFORMED = "malformed"
     PRESSURE_DROP = "pressure_drop"
 
 
@@ -46,7 +44,7 @@ KIND_SIGNALS: dict[DeviceKind, tuple[Signal, ...]] = {
     "sensor": ("pressure_bar",),
 }
 
-#: Asset ID published under FaultMode.BAD_ASSET. Must never collide with the roster.
+#: Asset ID published by the one-shot item-1.5 injector. Must not collide with the roster.
 BAD_ASSET_ID = "PWA-UNKNOWN-DEVICE-000"
 
 

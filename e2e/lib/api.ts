@@ -22,7 +22,7 @@ function runCompose(args: string[], env: NodeJS.ProcessEnv = process.env): void 
   execFileSync("docker", composeArgs(...args), { stdio: "ignore", env });
 }
 
-export type FaultMode = "normal" | "anomaly" | "pressure_drop" | "bad_asset" | "malformed";
+export type FaultMode = "normal" | "anomaly" | "pressure_drop" | "bad_asset";
 
 /**
  * fetch with a small retry. Node's undici keeps HTTP connections alive and occasionally reuses one
@@ -64,14 +64,21 @@ export async function webOk(path = "/"): Promise<boolean> {
   }
 }
 
-/** Recreate the simulator with a fault mode (the demo's real scenario mechanism). */
-export function setFault(mode: FaultMode): void {
+/** Drive the operator scenario; bad_asset is one-shot and leaves the simulator running. */
+export function setFault(mode: FaultMode, options: { runId?: string } = {}): void {
+  if (mode === "bad_asset") {
+    execFileSync(`${REPO}/scripts/demo-scenario.sh`, [mode], {
+      stdio: "ignore",
+      env: { ...process.env, RUN_ID: options.runId ?? "" },
+    });
+    return;
+  }
   runCompose(["up", "-d", "simulator"], { ...process.env, FAULT_MODE: mode });
 }
 
 // ── P0 demo-scenario API (the deterministic director; no docker round-trip) ──────────────
 
-export type DemoMode = "anomaly" | "pressure_drop" | "bad_asset" | "normal" | "bearing_anomaly";
+export type DemoMode = "anomaly" | "pressure_drop" | "normal" | "bearing_anomaly";
 
 export interface DemoScenarioResult {
   run_id: string;

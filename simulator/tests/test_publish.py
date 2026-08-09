@@ -23,8 +23,8 @@ from jsonschema import Draft202012Validator, FormatChecker
 from paho.mqtt.enums import CallbackAPIVersion
 
 from app.config import SimSettings
-from app.models import SIGNAL_BANDS, FaultMode
-from app.publish import make_envelope, make_signal, run
+from app.models import BAD_ASSET_ID, SIGNAL_BANDS, FaultMode
+from app.publish import make_bad_asset_envelope, make_signal, publish_bad_asset_once, run
 from app.roster import load_devices
 
 TOPIC_WILDCARD = "pwa/telemetry/#"
@@ -100,24 +100,13 @@ def test_signal_generation_is_deterministic_ACROSS_PROCESSES() -> None:
     )
 
 
-def test_bad_asset_mode_emits_an_id_outside_the_roster() -> None:
+def test_bad_asset_envelope_emits_an_id_outside_the_roster() -> None:
     known = {d.asset_id for d in load_devices()}
     device = load_devices()[0]
 
-    env = make_envelope(device, tick=1, run_id="run-a", mode=FaultMode.BAD_ASSET)
+    env = make_bad_asset_envelope(device, tick=1, run_id="run-a")
 
     assert env.asset_id not in known, "BAD_ASSET must not collide with a real device"
-
-
-def test_malformed_mode_produces_bytes_that_are_not_json(envelope_schema: dict[str, Any]) -> None:
-    """S2 must dead-letter undecodable payloads, so S1 must be able to emit them."""
-    from app.publish import make_malformed_payload
-
-    raw = make_malformed_payload()
-
-    assert isinstance(raw, bytes)
-    with pytest.raises((json.JSONDecodeError, UnicodeDecodeError)):
-        json.loads(raw.decode("utf-8"))
 
 
 # ── TS1.5 — a real broker sees the whole roster ─────────────────────────────
@@ -204,6 +193,76 @@ def test_run_resumes_after_the_broker_comes_back(mosquitto: int) -> None:
     )
 
     assert run(cfg, max_messages=3) == 3
+
+
+@pytest.mark.integration
+def test_bad_asset_once_is_surrounded_by_normal_broker_traffic(mosquitto: int) -> None:
+    """Item 1.5 publishes one poison envelope without replacing the good publisher."""
+    collector = _Collector()
+    client = collector.start(mosquitto)
+    normal_cfg = SimSettings(
+        mqtt_host="127.0.0.1",
+        mqtt_port=mosquitto,
+        rate_hz=40.0,
+        run_id="item15-normal-run",
+        fault_mode=FaultMode.NORMAL,
+    )
+    bad_cfg = SimSettings(
+        mqtt_host="127.0.0.1",
+        mqtt_port=mosquitto,
+        rate_hz=40.0,
+        run_id="item15-bad-run",
+        fault_mode=FaultMode.NORMAL,
+    )
+    result: list[int] = []
+    publisher = threading.Thread(
+        target=lambda: result.append(run(normal_cfg, max_messages=40)), daemon=True
+    )
+    publisher.start()
+
+    deadline = time.monotonic() + 10.0
+    while time.monotonic() < deadline:
+        with collector._lock:
+            if len(collector.messages) >= 3:
+                break
+        time.sleep(0.02)
+
+    fault = publish_bad_asset_once(bad_cfg)
+    publisher.join(timeout=10.0)
+    client.loop_stop()
+    client.disconnect()
+
+    assert result == [40], "the normal publisher did not finish its uninterrupted run"
+    with collector._lock:
+        received = list(collector.messages)
+    bad_indexes = [
+        index
+        for index, (_topic, payload, _qos) in enumerate(received)
+        if payload["asset_id"] == BAD_ASSET_ID
+    ]
+    assert len(bad_indexes) == 1, f"expected one bad envelope, got indexes {bad_indexes}"
+    bad_index = bad_indexes[0]
+    assert received[bad_index][1]["message_id"] == fault.message_id
+    assert received[bad_index][1]["run_id"] == "item15-bad-run"
+    assert received[bad_index][2] == 1, "the one-shot bad envelope must be delivered at QoS 1"
+    assert any(payload["run_id"] == "item15-normal-run" for _, payload, _ in received[:bad_index])
+    assert any(
+        payload["run_id"] == "item15-normal-run" for _, payload, _ in received[bad_index + 1 :]
+    )
+
+
+@pytest.mark.integration
+def test_bad_asset_once_fails_closed_when_broker_is_unavailable(mosquitto: int) -> None:
+    cfg = SimSettings(
+        mqtt_host="127.0.0.1",
+        mqtt_port=mosquitto + 1,
+        connect_timeout_s=0.5,
+        run_id="item15-unavailable",
+        fault_mode=FaultMode.NORMAL,
+    )
+
+    with pytest.raises(RuntimeError, match="broker"):
+        publish_bad_asset_once(cfg)
 
 
 @pytest.mark.integration

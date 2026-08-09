@@ -91,7 +91,7 @@ describe("enabled panel", () => {
     expect(screen.getByRole("button", { name: /จำลองอุปกรณ์เสื่อมสภาพ/ })).toBeInTheDocument();
     // The second, differently-caused anomaly (PR-E, item 3.6 discrimination).
     expect(screen.getByRole("button", { name: /จำลองลูกปืนร้อนผิดปกติ/ })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /จำลองข้อมูลเสีย/ })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /จำลองข้อมูลเสีย/ })).toBeNull();
     expect(screen.getByRole("button", { name: /คืนสู่สภาวะปกติ/ })).toBeInTheDocument();
     expect(screen.getByTestId("demo-run-id")).toHaveTextContent("demo-anomaly-11aa22bb");
   });

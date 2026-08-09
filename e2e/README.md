@@ -33,8 +33,9 @@ the repository Compose file, project `pwa-demo`, API `http://localhost:8000`, an
   suite deliberately ENDS on `pressure_drop` — P-2 is left degraded, the warm state the later
   topic2/topic3 specs expect (the header of `scenario-transitions.spec.ts` explains why).
 - Scenarios are the real mechanism, not fixtures: specs use the shared explicit Compose identity
-  to restart the broker (item 1.2) and switch `FAULT_MODE` (item 1.5), and drive the demo
-  director over HTTP (`POST /api/demo/scenario`).
+  to restart the broker (item 1.2), invoke the one-shot MQTT bad-Asset-ID publisher while
+  the normal simulator stays live (item 1.5), and drive the twin demo director over HTTP
+  (`POST /api/demo/scenario`).
 
 ## Coverage
 

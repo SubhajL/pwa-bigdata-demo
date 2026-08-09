@@ -107,6 +107,9 @@ export function DlqTable({ page, total, offset, loading, error, onPrev, onNext }
                   <thead>
                     <tr className="border-b border-outline-variant">
                       <th scope="col" className="px-3 py-2 font-semibold text-on-surface">
+                        Run ID
+                      </th>
+                      <th scope="col" className="px-3 py-2 font-semibold text-on-surface">
                         Asset ID
                       </th>
                       <th scope="col" className="px-3 py-2 font-semibold text-on-surface">
@@ -151,7 +154,14 @@ function DlqRow({ item }: { readonly item: DlqItem }): JSX.Element {
   const rawStr = JSON.stringify(item.raw);
   const truncated = rawStr.length > RAW_TRUNCATE ? rawStr.slice(0, RAW_TRUNCATE) + "…" : rawStr;
   return (
-    <tr data-testid="dlq-row" className="border-b border-outline-variant last:border-0">
+    <tr
+      data-testid="dlq-row"
+      data-run-id={item.run_id ?? ""}
+      className="border-b border-outline-variant last:border-0"
+    >
+      <td className="px-3 py-2 font-mono text-on-surface-variant">
+        {item.run_id ?? "—"}
+      </td>
       <td className="px-3 py-2 font-mono text-on-surface">
         {item.asset_id ?? "—"}
       </td>

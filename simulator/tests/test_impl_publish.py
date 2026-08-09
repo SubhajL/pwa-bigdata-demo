@@ -1,12 +1,8 @@
 """Implementation tests for publish.py — written before the code (TDD)."""
 from __future__ import annotations
 
-import json
-
-import pytest
-
-from app.models import KIND_SIGNALS, SIGNAL_BANDS, FaultMode
-from app.publish import make_envelope, make_malformed_payload, make_signal
+from app.models import BAD_ASSET_ID, KIND_SIGNALS, SIGNAL_BANDS, FaultMode
+from app.publish import make_bad_asset_envelope, make_envelope, make_signal
 from app.roster import load_devices
 
 
@@ -56,16 +52,30 @@ def test_anomaly_values_clearly_outside_band() -> None:
 
 
 def test_make_envelope_bad_asset_uses_original_id_for_message_id() -> None:
-    """Under BAD_ASSET, message_id still uses dev.asset_id, not BAD_ASSET_ID."""
+    """The one-shot bad envelope keeps producer identity and only changes asset_id."""
     device = load_devices()[0]
-    env = make_envelope(device, tick=5, run_id="r", mode=FaultMode.BAD_ASSET)
-    # asset_id is replaced
-    assert env.asset_id != device.asset_id
-    # But message_id is derived from the original device.asset_id
-    # We can check it differs from the bad_asset_id's message_id
-    # The key point: message_id should be stable if we call again with same args
-    env2 = make_envelope(device, tick=5, run_id="r", mode=FaultMode.BAD_ASSET)
-    assert env.message_id == env2.message_id, "message_id must be stable even under BAD_ASSET"
+    normal = make_envelope(device, tick=5, run_id="item15-run", mode=FaultMode.NORMAL)
+    bad = make_bad_asset_envelope(device, tick=5, run_id="item15-run")
+
+    assert bad.asset_id == BAD_ASSET_ID
+    assert bad.message_id == normal.message_id
+    assert bad.run_id == normal.run_id
+    assert bad.signal == normal.signal
+    assert bad.value == normal.value
+
+
+def test_one_shot_injection_ids_are_unique_with_a_reused_run_id() -> None:
+    """Two commands may share a correlation run without collapsing in the ledger."""
+    device = load_devices()[0]
+    first = make_bad_asset_envelope(
+        device, tick=0, run_id="reused-run", injection_id="command-a"
+    )
+    second = make_bad_asset_envelope(
+        device, tick=0, run_id="reused-run", injection_id="command-b"
+    )
+
+    assert first.run_id == second.run_id == "reused-run"
+    assert first.message_id != second.message_id
 
 
 def test_make_envelope_ts_is_utc() -> None:
@@ -74,16 +84,3 @@ def test_make_envelope_ts_is_utc() -> None:
     env = make_envelope(device, tick=0, run_id="r", mode=FaultMode.NORMAL)
     assert env.ts.tzinfo is not None
     assert env.ts.utcoffset() is not None
-
-
-def test_make_malformed_payload_not_json() -> None:
-    """Payload must not be valid JSON."""
-    raw = make_malformed_payload()
-    assert isinstance(raw, bytes)
-    with pytest.raises((json.JSONDecodeError, UnicodeDecodeError)):
-        json.loads(raw.decode("utf-8"))
-
-
-def test_make_malformed_payload_deterministic() -> None:
-    """Same call produces same bytes."""
-    assert make_malformed_payload() == make_malformed_payload()
