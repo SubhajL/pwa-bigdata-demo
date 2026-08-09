@@ -17,7 +17,7 @@ import inspect
 import json
 import pathlib
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, cast
 
 import pytest
 import shapefile
@@ -137,7 +137,9 @@ FIXTURE_FEATURES: list[tuple[dict[str, Any], list[list[list[float]]]]] = [
 
 
 def _approved_fingerprint(shp_path: pathlib.Path) -> str:
-    return source_snapshot_fingerprint(load_source_snapshot(shp_path))
+    # `scripts.build_pipe_gis` is Any to api mypy (ignore_missing_imports; it is a build-time tool
+    # not on mypy_path), so the genuinely-str return reads as Any here — cast to the real type.
+    return cast(str, source_snapshot_fingerprint(load_source_snapshot(shp_path)))
 
 
 def _build_fixture_bundle(
@@ -160,12 +162,16 @@ def _build_fixture_bundle(
     bpg.AUDITED_FULL_COUNT = 5
     bpg.AUDITED_FOCUS_COUNT = 2
     try:
-        return bpg.build_bundle(
-            shp_path,
-            out_dir,
-            configured_pipe_id,
-            now,
-            approved_source_fingerprint=approved_source_fingerprint,
+        # cast: bpg is Any to api mypy (see above); build_bundle really returns dict[str, Any].
+        return cast(
+            "dict[str, Any]",
+            bpg.build_bundle(
+                shp_path,
+                out_dir,
+                configured_pipe_id,
+                now,
+                approved_source_fingerprint=approved_source_fingerprint,
+            ),
         )
     finally:
         bpg.AUDITED_FULL_COUNT, bpg.AUDITED_FOCUS_COUNT = original

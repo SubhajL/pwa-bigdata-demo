@@ -22,12 +22,16 @@ import psycopg
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 # The roster lives in the simulator package; producer and seed must agree exactly.
 sys.path.insert(0, str(ROOT / "simulator"))
+# scripts/ (this file's own dir) so the sibling `map_ta_phut_customer_profile` module resolves
+# whether seed_db is run as a script (its dir is auto-added to sys.path) OR imported as
+# `scripts.seed_db` (e.g. by simulator/tests/test_roster.py, where scripts/ is not otherwise on
+# sys.path — that path was the source of a ModuleNotFoundError before this insert).
+sys.path.insert(0, str(ROOT / "scripts"))
 
 from app.config import get_settings  # noqa: E402
 from app.models import Device  # noqa: E402
 from app.roster import load_devices  # noqa: E402
 
-# scripts/ is on sys.path (this file's directory) when run as `python scripts/seed_db.py`.
 from map_ta_phut_customer_profile import (  # noqa: E402
     DemoCustomerProfileSeed,
     DemoMeterReadingSeed,
