@@ -121,8 +121,9 @@ stack — so a second operator can prove every rubric row to a judge. Refresh
 - **R17.3** `scripts/demo-reconnect.sh`: restarts the broker, polls `/api/pipeline/status`,
   measures disconnect→(connected ∧ received advancing), prints the elapsed seconds and
   **fails if > 30s** (item 1.2).
-- **R17.4** `scripts/demo-scenario.sh <normal|anomaly|pressure_drop|bad_asset>`: switches the
-  simulator via `FAULT_MODE=<mode> docker compose up -d simulator`; `normal` resets.
+- **R17.4** `scripts/demo-scenario.sh <normal|anomaly|pressure_drop|bad_asset>`: continuous
+  signal modes switch the simulator via `FAULT_MODE=<mode> docker compose up -d simulator`;
+  `bad_asset` instead publishes one QoS-1 envelope beside the still-running normal service.
 - **R17.5** `scripts/show-hypertable.sql`: proves the hypertable (timescaledb catalog /
   `show_chunks`) and a time-range retrieval SELECT (item 1.4).
 - **R17.6** Playwright E2E in `e2e/` covers **all 16** items against the live stack: real
@@ -358,8 +359,9 @@ E1.3 response_under_500ms_in_network — page.on('response') capture Server-Timi
                                        ResponseTimeTable shows "under budget".
 E1.4 tsdb_write_and_range            — GET /api/telemetry/P-2/range?minutes=15 returns ordered rows;
                                        RetrievalEvidence panel shows count>0.
-E1.5 bad_asset_dlq_continues         — set FAULT_MODE=bad_asset; DLQ total grows AND received keeps
-                                       advancing (loop not stalled); reset to normal.
+E1.5 bad_asset_dlq_continues         — publish one bad-Asset-ID envelope beside the still-running
+                                       normal simulator; DLQ grows by exactly one and good rows
+                                       are committed both before and after it.
 E2.1 svg_zoom_crisp                  — zoom the twin; assert viewBox changes and it is <svg> vector
                                        (no raster blur), device symbols still present.
 E2.2 twin_status_auto_updates        — with a fault live, a device's status class changes with NO

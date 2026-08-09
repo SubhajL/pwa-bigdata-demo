@@ -30,7 +30,7 @@ Full `docker compose` stack from a clean volume:
 ```
 migrate → applied 001, 002, 003        seed → 238 devices, 4 pipes, 5 customers
 147 published → 147 telemetry / 0 DLQ / ledger 147      conservation holds
-FAULT_MODE=bad_asset → 58 dead letters, ingest continued
+historical all-bad run → 58 dead letters (superseded by the one-shot item-1.5 proof)
 broker restart → RECOVERED in 1.7s (budget 30s), received kept climbing 570→579
 WS /ws/twin → 5 frames (event_version=1)
 GET /latest → mean 1.1ms (budget 500ms), Server-Timing: db;dur=0.13

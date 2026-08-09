@@ -194,6 +194,43 @@ async def test_bad_messages_go_to_dlq_and_the_loop_keeps_running(
         await _shutdown(deps, task, sub)
 
 
+async def test_one_bad_asset_is_dispositioned_between_good_messages(
+    timescale_dsn: str, mosquitto: int
+) -> None:
+    """Item 1.5: exactly one correlated DLQ row, with accepted traffic on both sides."""
+    run_id = f"item15-{uuid.uuid4().hex[:8]}"
+    deps, task, sub = await _start_ingest(timescale_dsn, mosquitto, run_id)
+    pub = _publisher(mosquitto)
+    try:
+        await _await_state(deps.status, PipelineState.CONNECTED)
+        _publish(pub, SEEDED_ASSET, _envelope(run_id, SEEDED_ASSET, 0))
+        _publish(pub, UNKNOWN_ASSET, _envelope(run_id, UNKNOWN_ASSET, 1))
+        _publish(pub, OTHER_ASSET, _envelope(run_id, OTHER_ASSET, 2))
+        await _await_ledger(deps.pool, run_id, 3)
+
+        counts = conservation_counts(deps.pool, run_id)
+        with deps.pool.connection() as conn, conn.cursor() as cur:
+            cur.execute(
+                "SELECT message_id FROM telemetry WHERE run_id = %s ORDER BY ts", (run_id,)
+            )
+            accepted = [str(row[0]) for row in cur.fetchall()]
+            cur.execute(
+                "SELECT message_id, asset_id, reason FROM dead_letter WHERE run_id = %s",
+                (run_id,),
+            )
+            rejected = cur.fetchall()
+
+        assert counts == {"ledger": 3, "telemetry": 2, "dead_letter": 1}
+        assert accepted == [f"{run_id}-0", f"{run_id}-2"]
+        assert len(rejected) == 1
+        assert rejected[0][0] == f"{run_id}-1"
+        assert rejected[0][1] == UNKNOWN_ASSET
+        assert "unknown asset" in rejected[0][2]
+    finally:
+        pub.loop_stop()
+        await _shutdown(deps, task, sub)
+
+
 async def test_conservation_against_an_independent_published_count(
     timescale_dsn: str, mosquitto: int
 ) -> None:
@@ -302,10 +339,9 @@ async def test_repeated_identical_malformed_payloads_each_get_their_own_dlq_row(
 ) -> None:
     """Undecodable messages have no application identity, so identity comes from transport.
 
-    `_classify` keys them on `undecodable:{topic}:{mid}`. The simulator's MALFORMED mode
-    emits BYTE-IDENTICAL payloads, so a content hash would collapse them all into one
-    dead letter and the DLQ would under-report by design. This pins that five distinct
-    deliveries produce five rows.
+    `_classify` keys them on `undecodable:{topic}:{mid}`. A content hash would collapse
+    byte-identical payloads into one dead letter and the DLQ would under-report by design.
+    This pins that five distinct deliveries produce five rows.
 
     Known limitation, deliberately accepted: MQTT packet ids are session-scoped and are
     reused after PUBACK, so across a very long run a genuine wrap-around could merge two

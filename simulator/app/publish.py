@@ -77,29 +77,31 @@ def make_envelope(dev: Device, tick: int, run_id: str, mode: FaultMode) -> Envel
     because `run_id` is fresh per process. It is not the MQTT delivery id.
 
     `ts` must be timezone-aware UTC — the consumer dead-letters naive timestamps.
-    Under `FaultMode.BAD_ASSET` the envelope carries `BAD_ASSET_ID` instead of
-    `dev.asset_id`, which is the deliberate R1.5 dead-letter case.
     """
     message_id = str(uuid.uuid5(NAMESPACE, f"{run_id}|{dev.asset_id}|{tick}"))
     signal, value = make_signal(dev, tick, mode)
-    asset_id = BAD_ASSET_ID if mode is FaultMode.BAD_ASSET else dev.asset_id
-
     return Envelope(
         message_id=message_id,
         run_id=run_id,
         ts=datetime.now(tz=UTC),
-        asset_id=asset_id,
+        asset_id=dev.asset_id,
         signal=signal,
         value=value,
     )
 
 
-def make_malformed_payload() -> bytes:
-    """Bytes that are NOT decodable JSON — the S2 decode-failure dead-letter case.
+def make_bad_asset_envelope(
+    dev: Device, tick: int, run_id: str, *, injection_id: str | None = None
+) -> Envelope:
+    """One schema-shaped MQTT envelope rejected only for its unknown Asset ID.
 
-    Must fail `json.loads(raw.decode("utf-8"))`.
+    `injection_id` keeps separate commands unique when an operator reuses a run ID.
     """
-    return b"{not json at all"
+    normal = make_envelope(dev, tick, run_id, FaultMode.NORMAL)
+    message_id = normal.message_id
+    if injection_id is not None:
+        message_id = str(uuid.uuid5(NAMESPACE, f"{run_id}|bad-asset|{injection_id}"))
+    return normal.model_copy(update={"message_id": message_id, "asset_id": BAD_ASSET_ID})
 
 
 def _connect_with_retry(cfg: SimSettings) -> _mqtt_client.Client | None:
@@ -146,14 +148,37 @@ _PUBLISH_TIMEOUT_S = 3.0
 def _next_message(cfg: SimSettings, dev: Device, tick: int) -> tuple[str, bytes]:
     """Topic and payload for one tick.
 
-    The topic always follows the PAYLOAD's asset_id so the two can never disagree —
-    under BAD_ASSET that is deliberately the unknown id. MALFORMED has no envelope
-    to read an id from, so it keeps the real device's topic.
+    The topic always follows the payload's asset_id so the two cannot disagree.
     """
-    if cfg.fault_mode is FaultMode.MALFORMED:
-        return f"{cfg.topic_prefix}/{dev.asset_id}", make_malformed_payload()
     envelope = make_envelope(dev, tick, cfg.run_id, cfg.fault_mode)
     return f"{cfg.topic_prefix}/{envelope.asset_id}", envelope.model_dump_json().encode()
+
+
+def publish_bad_asset_once(cfg: SimSettings) -> Envelope:
+    """Publish one identified invalid-Asset-ID envelope at QoS 1, or fail closed.
+
+    This uses a separate short-lived client so the long-running normal simulator stays
+    connected and continues publishing valid traffic throughout the item-1.5 injection.
+    """
+    from .roster import load_devices
+
+    dev = load_devices(cfg.curated_path)[0]
+    envelope = make_bad_asset_envelope(
+        dev, tick=0, run_id=cfg.run_id, injection_id=uuid.uuid4().hex
+    )
+    client = _connect_with_retry(cfg)
+    if client is None:
+        raise RuntimeError("broker unavailable; bad-asset message was not published")
+    topic = f"{cfg.topic_prefix}/{envelope.asset_id}"
+    try:
+        info = client.publish(topic, envelope.model_dump_json().encode(), qos=1)
+        info.wait_for_publish(timeout=_PUBLISH_TIMEOUT_S)
+        if not info.is_published():
+            raise RuntimeError("broker did not acknowledge the bad-asset message")
+    finally:
+        client.loop_stop()
+        client.disconnect()
+    return envelope
 
 
 def run(cfg: SimSettings, *, max_messages: int | None = None) -> int:

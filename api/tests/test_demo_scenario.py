@@ -44,17 +44,8 @@ def _fresh_app(dsn: str, monkeypatch: pytest.MonkeyPatch, *, demo_controls: str)
 
 
 def purge_demo(pool: ConnectionPool) -> None:
-    """Remove demo rows so the SESSION-scoped database is left as this file found it.
-
-    Dead letters first, keyed through their `DEMO_DLQ` ledger rows — deleting the ledger
-    side alone would orphan the dead letter and break conservation for every later test.
-    """
+    """Remove demo telemetry so the SESSION-scoped database is left as this file found it."""
     with pool.connection() as conn, conn.cursor() as cur:
-        cur.execute(
-            "DELETE FROM dead_letter WHERE message_id IN "
-            "(SELECT message_id FROM ingress_ledger WHERE source = 'DEMO_DLQ')"
-        )
-        cur.execute("DELETE FROM ingress_ledger WHERE source = 'DEMO_DLQ'")
         cur.execute("DELETE FROM telemetry WHERE source = 'DEMO'")
         cur.execute("DELETE FROM ingress_ledger WHERE source = 'DEMO'")
     with pool.connection() as conn, conn.cursor() as cur:
@@ -403,17 +394,13 @@ def test_a_concurrent_apply_for_the_same_target_is_refused(
     assert response.status_code == 409
 
 
-def test_bad_asset_adds_one_dead_letter_pair_and_no_telemetry(
+def test_bad_asset_is_not_a_direct_database_demo_mode(
     client: TestClient, pool: ConnectionPool
 ) -> None:
     before = conservation_totals(pool)
     response = client.post("/api/demo/scenario", json={"mode": "bad_asset"})
-    assert response.status_code == 200
-    assert response.json()["dead_letters"] == 1
-    after = conservation_totals(pool)
-    assert after["dead_letter"] - before["dead_letter"] == 1
-    assert after["telemetry"] == before["telemetry"]
-    assert _conserves(after)
+    assert response.status_code == 422
+    assert conservation_totals(pool) == before
 
 
 def test_a_forged_message_id_collision_fails_loudly_and_writes_nothing(

@@ -1,29 +1,50 @@
 #!/usr/bin/env bash
 # Switch the telemetry simulator's fault mode for a scored-demo scenario (PR-17 / slice S-D).
 #
-# The simulator reads FAULT_MODE at container start (infra/docker-compose.yml), so a scenario
-# is a one-command recreate of just the `simulator` service. (`normal` additionally POSTs a
-# best-effort demo-director reset — see the bottom of this script.)
+# Continuous signal modes recreate just the `simulator` service because it reads FAULT_MODE
+# at container start. `bad_asset` is different: it launches one short-lived publisher beside
+# the untouched normal service. (`normal` also POSTs a best-effort director reset below.)
 #   normal        — healthy telemetry (reset)
 #   anomaly       — pump anomaly (item 2.3: symbol turns critical, SEC tooltip)
 #   pressure_drop — pressure below band on a pump (item 2.4: pipe highlight + affected customers)
-#   bad_asset     — unknown Asset ID → DLQ, main flow continues (item 1.5)
-#   malformed     — non-JSON payload → DLQ (item 1.5)
+#   bad_asset     — publish exactly one unknown Asset ID beside normal traffic (item 1.5)
 #
 # Usage: scripts/demo-scenario.sh <mode>    (scripts/demo-scenario.sh normal resets)
 set -euo pipefail
 
 MODE="${1:-}"
 case "$MODE" in
-  normal | anomaly | pressure_drop | bad_asset | malformed) ;;
+  normal | anomaly | pressure_drop | bad_asset) ;;
   *)
-    echo "usage: $0 <normal|anomaly|pressure_drop|bad_asset|malformed>" >&2
+    echo "usage: $0 <normal|anomaly|pressure_drop|bad_asset>" >&2
     exit 2
     ;;
 esac
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 source "$ROOT/scripts/lib/demo-compose.sh"
+
+if [ "$MODE" = "bad_asset" ]; then
+  SIMULATOR_CONTAINER="$("${DEMO_COMPOSE[@]}" ps -q simulator)"
+  if [ -z "$SIMULATOR_CONTAINER" ] || \
+      [ "$(docker inspect --format '{{.State.Running}}' "$SIMULATOR_CONTAINER" 2>/dev/null)" != "true" ]; then
+    echo "REFUSED: item 1.5 requires the normal simulator service to be running" >&2
+    exit 1
+  fi
+  SIMULATOR_MODE="$(docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' \
+    "$SIMULATOR_CONTAINER" | sed -n 's/^FAULT_MODE=//p')"
+  if [ "$SIMULATOR_MODE" != "normal" ]; then
+    echo "REFUSED: item 1.5 requires FAULT_MODE=normal; running mode is ${SIMULATOR_MODE:-unknown}" >&2
+    exit 1
+  fi
+  ITEM15_RUN_ID="${RUN_ID:-item15-$(date -u +%Y%m%dT%H%M%SZ)-$$}"
+  echo "→ publishing one invalid-Asset-ID MQTT envelope as run $ITEM15_RUN_ID …"
+  "${DEMO_COMPOSE[@]}" run --rm --no-deps \
+    -e "RUN_ID=$ITEM15_RUN_ID" -e "FAULT_MODE=normal" \
+    simulator python -m app.inject_bad_asset
+  echo "✓ one bad envelope PUBACKed; the normal simulator remained running"
+  exit 0
+fi
 
 echo "→ switching simulator to FAULT_MODE=$MODE …"
 FAULT_MODE="$MODE" "${DEMO_COMPOSE[@]}" up -d simulator >/dev/null

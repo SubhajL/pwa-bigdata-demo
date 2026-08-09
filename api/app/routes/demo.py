@@ -83,8 +83,7 @@ async def demo_scenario(request: Request, body: DemoScenarioRequest) -> DemoScen
     if pool is None:
         raise HTTPException(status_code=503, detail="database not configured")
 
-    if body.mode != "bad_asset":
-        await _require_pump_target(pool, body.target)
+    await _require_pump_target(pool, body.target)
 
     run_id = f"demo-{body.mode}-{uuid.uuid4().hex[:8]}"
     try:
@@ -125,12 +124,7 @@ async def demo_scenario(request: Request, body: DemoScenarioRequest) -> DemoScen
     summary="Demo-control availability and the active scenario run",
 )
 async def demo_status(request: Request) -> DemoStatusResponse:
-    """`enabled` gates the UI control; `active_run_id` is the newest TELEMETRY run.
-
-    Scoped deliberately: `bad_asset` writes no telemetry (its evidence lives in the DLQ
-    browser), so it does not move this pointer — the field answers "which scenario is
-    steering the twin right now", not "what was the last thing POSTed".
-    """
+    """`enabled` gates the UI control; `active_run_id` is the newest TELEMETRY run."""
     if not _demo_enabled(request):
         return DemoStatusResponse(enabled=False)
     pool = getattr(request.app.state, "pool", None)

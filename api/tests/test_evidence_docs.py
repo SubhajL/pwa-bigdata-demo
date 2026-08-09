@@ -7,9 +7,8 @@ behavior (post PR #30) so a known-stale phrase cannot return:
 * the E2E spec count and the demo-director spec are reported accurately,
 * seeded/simulated impact customers are never called "real",
 * ``demo-preflight`` is a stack-readiness gate, not a cold start (volumes survive it),
-* the demo director's ``bad_asset`` narration names direct DB injection — it does not
-  claim the MQTT-consumer validation path, which belongs to the scored item-1.5 proof
-  (``make demo-scenario MODE=bad_asset`` through the real simulator/broker).
+* item 1.5 has one operator path: one bad MQTT envelope beside uninterrupted valid
+  traffic; the direct-database director shortcut and continuous-malformed mode stay gone.
 
 These tests read repository files only; no stack, network, or database is involved.
 """
@@ -305,7 +304,7 @@ def test_runbook_names_every_scenario_button_the_panel_renders() -> None:
     panel = _read(REPO / "web" / "src" / "features" / "twin" / "DemoScenarioPanel.tsx")
     runbook = _read(RUNBOOK)
     labels = re.findall(r'label:\s*"([^"]+)"', panel)
-    assert len(labels) >= 5, "the scenario panel lost buttons — update this test's premise"
+    assert len(labels) >= 4, "the scenario panel lost buttons — update this test's premise"
     for label in labels:
         assert label in runbook, f"runbook omits the panel button {label!r}"
     row = re.search(r"^\| 3\.6 \(5\) \|.*$", runbook, re.M)
@@ -357,32 +356,21 @@ def test_preflight_is_not_called_cold_start() -> None:
     )
 
 
-def test_bad_asset_narration_names_direct_injection() -> None:
-    """The director's bad-asset path is narrated as direct injection, not MQTT validation."""
+def test_bad_asset_has_one_shot_mqtt_operator_path() -> None:
+    """Item 1.5 is one bad MQTT envelope beside a still-running normal simulator."""
     panel = _read(PANEL)
-    # Honest negations ("Nothing here traverses the MQTT consumer") are allowed; any
-    # remaining MQTT-consumer mention would be a positive path claim, which is false.
-    no_negations = re.sub(
-        r"\b(?:nothing|no|not|never)\b[^.]{0,80}?MQTT[-\s]consumer", "", panel, flags=re.I | re.S
-    )
-    claim = re.search(r"MQTT[-\s]consumer", no_negations, re.I)
-    assert claim is None, (
-        "DemoScenarioPanel.tsx claims injected rows travel the MQTT-consumer path — "
-        "api/app/demo.py writes them directly to the database"
-    )
-    assert re.search(r"insert(?:ed|s)? directly", panel, re.I), (
-        "DemoScenarioPanel.tsx must name the actual mechanism: rows are inserted "
-        "directly into the database (source='DEMO')"
-    )
-
+    assert 'mode: "bad_asset"' not in panel
+    assert "จำลองข้อมูลเสีย (DLQ)" not in panel
+    script = _read(REPO / "scripts" / "demo-scenario.sh")
+    assert "python -m app.inject_bad_asset" in script
+    assert re.search(r"run\s+--rm\s+--no-deps", script)
+    assert "malformed" not in script.lower()
+    assert "ps -q simulator" in script
+    assert "FAULT_MODE=normal" in script
     runbook = _read(RUNBOOK)
-    assert re.search(r"จำลองข้อมูลเสีย \(DLQ\)\*{0,2}\s*\(item 1\.5\)", runbook) is None, (
-        "docs/demo-runbook.md presents the director's DLQ button as the item-1.5 proof; "
-        "the scored proof is the simulator's MQTT path (`make demo-scenario MODE=bad_asset`)"
-    )
-    assert re.search(r"MODE=bad_asset", runbook), (
-        "docs/demo-runbook.md must keep the real MQTT bad-asset trigger for item 1.5"
-    )
+    assert re.search(r"MODE=bad_asset", runbook)
+    assert re.search(r"one-shot|หนึ่งข้อความ", runbook, re.I)
+    assert "every simulated envelope is bad" not in runbook.lower()
 
 
 def test_compose_forwards_the_mtp_customer_vars() -> None:

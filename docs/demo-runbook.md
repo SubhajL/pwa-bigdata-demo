@@ -31,14 +31,12 @@ a minute to become visible. The **demo-scenario API** injects it for **P-2 on co
 instead — from the twin screen or curl — and the transitions land in seconds:
 
 * On **ศูนย์ควบคุม SCADA** (`/operations`), the **สาธิตเหตุการณ์** card (SIMULATED-badged,
-  right column) has five buttons: **จำลองแรงดันตก** (pressure drop → items 2.2/2.3/2.4/3.3
+  right column) has four buttons: **จำลองแรงดันตก** (pressure drop → items 2.2/2.3/2.4/3.3
   from one click), **จำลองอุปกรณ์เสื่อมสภาพ** (vibration anomaly),
   **จำลองลูกปืนร้อนผิดปกติ** (hot-bearing anomaly on a healthy baseline — the SECOND induced
-  cause item 3.6's root-cause variation is proven with), **จำลองข้อมูลเสีย (DLQ)**
-  (a direct demo DLQ insert — a fast visual, **not** the scored item-1.5 proof; see the
-  honesty note below), **คืนสู่สภาวะปกติ** (recovery). The card shows the active **run_id**;
-  every injected row in the database carries it (`source='DEMO'` for telemetry scenarios,
-  `'DEMO_DLQ'` for the dead-letter pair's ledger row).
+  cause item 3.6's root-cause variation is proven with), and **คืนสู่สภาวะปกติ**
+  (recovery). The card shows the active **run_id**; every injected telemetry row in the
+  database carries it with `source='DEMO'`.
 * Same thing over HTTP:
   `curl -X POST localhost:8000/api/demo/scenario -H 'content-type: application/json' -d '{"mode":"pressure_drop","target":"P-2"}'`
 * What a fault does: one below-band reading flips P-2's symbol to **เฝ้าระวัง instantly**
@@ -55,10 +53,9 @@ instead — from the twin screen or curl — and the transitions land in seconds
   swept by **คืนสู่สภาวะปกติ**), and each one also lays a **fresh power/flow pair at
   `now`** so the item-2.3 SEC derivation is computable the moment you click P-2 (the live
   simulator's one-signal-per-visit rotation otherwise leaves the newest pair too far
-  apart ~40% of the time). **จำลองข้อมูลเสีย** writes one dead-letter row as a visual
-  (its ledger row is `source='DEMO_DLQ'`, deliberately permanent). The scored item-1.5
-  validation proof therefore stays `make demo-scenario MODE=bad_asset` — a real publish
-  through the broker that the consumer rejects into the DLQ while ingest continues.
+  apart ~40% of the time). Item 1.5 is deliberately not a director/API mode. Its sole
+  trigger is `make demo-scenario MODE=bad_asset`: a one-shot MQTT publisher emits one
+  identified invalid-Asset-ID envelope while the normal simulator remains connected.
   **Accepted exposure:** on the demo stack the API port (8000) is host-published and the
   control is unauthenticated, like every other write surface of this local demo
   (feedback, DLQ browsing). Do not enable `DEMO_CONTROLS` on anything network-shared.
@@ -76,7 +73,7 @@ This retires the cold-start timing constraint below: on a warm stack, press
 | 1.2 (5) | `make demo-reconnect` (restarts broker) | terminal + `/pipeline` connection pill | script prints **reconnected AND committed ingest resumed … ≤ 30s** (typically ~1–2s); pill drops then returns CONNECTED | auto |
 | 1.3 (5) | open DevTools → **Network**, filter `latest`, reload `/pipeline` | the `/api/telemetry/P-2/latest` row → **Timing** + `Server-Timing: db;dur=…`; on-screen Response-Time table | round-trip **< 500 ms**; **all three** endpoint rows complete 5/5 calls, zero failures, means ≤ 500 ms, each marked *under budget* | — |
 | 1.4 (10) | — | `scripts/show-hypertable.sql` (below) + `/pipeline` retrieval panel; `make demo-preflight` prints the catalog line | hypertable confirmed from the TimescaleDB catalog; 15-min range returns ordered rows | — |
-| 1.5 (10) | `make demo-scenario MODE=bad_asset` | `/pipeline` → DLQ table + conservation | **DLQ total grows** and the unknown-ID row appears in the table **without a refresh** (in this mode every simulated envelope is bad, so committed rows pause); after `MODE=normal`, committed rows rise again — the loop was never stalled | `make demo-scenario MODE=normal` |
+| 1.5 (10) | Note the rising committed-row KPI, then run `make demo-scenario MODE=bad_asset` once | `/pipeline` → committed rows, DLQ table, Run ID, conservation | terminal prints the one-shot run/message IDs; **DLQ total grows by exactly 1** and that Run ID/unknown-ID row appears without refresh; committed valid rows keep rising before and after because the normal publisher was never recreated | none |
 
 **Item 1.4 SQL** (run in a second terminal):
 ```bash

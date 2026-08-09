@@ -173,8 +173,9 @@ services:
       # blank is normalised back to a generated id by SimSettings._reject_blank_run_id.
       RUN_ID: "${RUN_ID:-}"
       # Overridable from the environment so a demo scenario can inject a fault
-      # without editing this file: FAULT_MODE=bad_asset docker compose up simulator
-      FAULT_MODE: "${FAULT_MODE:-normal}"   # normal | anomaly | pressure_drop | bad_asset | malformed
+      # without editing this file. Item 1.5 is a separate one-shot publisher so the
+      # normal service never stops while its single invalid Asset-ID envelope is sent.
+      FAULT_MODE: "${FAULT_MODE:-normal}"   # normal | anomaly | pressure_drop
       RATE_HZ: "${RATE_HZ:-5}"
     volumes:
       - ../data/curated:/srv/data/curated:ro

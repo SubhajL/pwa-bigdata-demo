@@ -3,9 +3,7 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 import {
   apiJson,
   demoStatus,
-  dlqTotal,
   impactFor,
-  pipelineStatus,
   pollUntil,
   postScenario,
 } from "../lib/api";
@@ -256,25 +254,6 @@ test("P1 — anomaly drives the model path ≤30s and the SEC derivation on scre
   // Deliberately NO reset here: the later on-screen control test resetToNormal()s before
   // applying pressure_drop, so the suite still ends degraded via pressure_drop exactly as
   // the header contract documents.
-});
-
-test("P0 — bad_asset dead-letters exactly one message and ingest keeps flowing", async () => {
-  const dlqBefore = await dlqTotal();
-  const result = await postScenario("bad_asset");
-  expect(result.dead_letters).toBe(1);
-  await pollUntil(async () => (await dlqTotal()) >= dlqBefore + 1, {
-    timeoutMs: 10_000,
-    label: "demo dead letter visible in conservation",
-  });
-  // The pipeline was never stalled — proven by PERSISTED evidence, not the paho
-  // callback counter: `received` increments on the network thread before validation or
-  // storage, so it keeps rising even when the consumer is wedged. The ledger only grows
-  // when dispositions actually commit.
-  const ledgerBefore = (await pipelineStatus()).conservation?.ledger ?? 0;
-  await pollUntil(
-    async () => ((await pipelineStatus()).conservation?.ledger ?? 0) > ledgerBefore,
-    { timeoutMs: 20_000, label: "dispositions still committing after bad_asset" },
-  );
 });
 
 test("P1 — a hot-bearing warning clears on the SAME loaded twin when normal is applied from the panel", async ({ page }) => {

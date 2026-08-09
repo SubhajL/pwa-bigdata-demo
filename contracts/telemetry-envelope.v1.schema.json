@@ -9,7 +9,7 @@
   "properties": {
     "message_id": {
       "type": "string",
-      "description": "Logical event identity: uuid5(NS, run_id|asset_id|tick). Stable within a run so a QoS-1 redelivery is idempotent; unique across runs because run_id is fresh per producer process. This is NOT the MQTT delivery identity (that is the broker's mid).",
+      "description": "Logical event identity: normal traffic uses uuid5(NS, run_id|asset_id|tick); the one-shot item-1.5 command uses uuid5(NS, run_id|bad-asset|injection_id). Stable within one envelope so QoS-1 redelivery is idempotent, and unique across producer events. This is NOT the MQTT delivery identity (that is the broker's mid).",
       "minLength": 1,
       "maxLength": 128
     },
@@ -26,7 +26,7 @@
     },
     "asset_id": {
       "type": "string",
-      "description": "Device identity. MUST exist in the seeded device roster; an unknown asset_id is the R1.5 dead-letter case and is injected deliberately by FaultMode.BAD_ASSET.",
+      "description": "Device identity. MUST exist in the seeded device roster; the one-shot item-1.5 injector deliberately publishes one unknown asset_id beside continuous valid traffic.",
       "minLength": 1,
       "maxLength": 64
     },

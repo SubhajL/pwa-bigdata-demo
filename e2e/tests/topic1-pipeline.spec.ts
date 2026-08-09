@@ -11,7 +11,7 @@ import { apiJson, dbDur, pollUntil, setFault, startBroker, stopBroker } from "..
 // the paho callback BEFORE validation, so committed proof always reads
 // `conservation.telemetry` (rows the DB accepted) via the rows-written KPI.
 
-/** simulator/app/models.py::BAD_ASSET_ID — the unknown id FAULT_MODE=bad_asset publishes. */
+/** simulator/app/models.py::BAD_ASSET_ID — the one-shot item-1.5 publisher's unknown id. */
 const BAD_ASSET_ID = "PWA-UNKNOWN-DEVICE-000";
 const REQUIRED_LATENCY_ENDPOINTS = [
   "/api/telemetry/P-2/latest",
@@ -185,43 +185,40 @@ test("1.4 — time-series write + correct historical retrieval", async ({ page }
   expect(rendered).toEqual([...rendered].sort((a, b) => a - b));
 });
 
-test("1.5 — a bad Asset ID from real MQTT lands VISIBLY in the DLQ and the main flow continues, same DOM", async ({ page }) => {
+test("1.5 — exactly one bad Asset ID lands visibly between continuously committed good MQTT traffic", async ({ page }) => {
   test.setTimeout(180_000);
   await openPipeline(page);
   await waitForValue(page, "kpi-dlq");
   const dlqBefore = await domValue(page, "kpi-dlq");
-  try {
-    // The scored 1.5 mechanism: the SIMULATOR publishes the unknown id through the real
-    // broker; the consumer validates and dead-letters it (not the demo director's direct
-    // insert — that path is a labelled visual, see DemoScenarioPanel).
-    // Arm the page-0 refetch listener BEFORE injecting: the page fetch uses limit=25 (the
-    // probe's /api/dlq?limit=1 traffic cannot satisfy this), so catching one such response
-    // AFTER injection proves the auto-refresh actually fired — the visible row cannot be
-    // a leftover of the initial page load from an earlier bad_asset run.
-    const pageZeroRefetch = page.waitForResponse(
-      (r) => r.url().includes("/api/dlq") && r.url().includes("limit=25") && r.ok(),
-      { timeout: 60_000 },
-    );
-    setFault("bad_asset");
-    await pollUntil(async () => (await domValue(page, "kpi-dlq")) > dlqBefore, {
-      timeoutMs: 60_000,
-      label: "DLQ total grows under bad_asset (same DOM)",
-    });
-    await pageZeroRefetch;
-    // The offending row itself — unknown id + reason — is rendered with NO reload: the
-    // screen refetches DLQ page 0 when the polled total moves.
-    await expect(
-      page.getByTestId("dlq-row").filter({ hasText: BAD_ASSET_ID }).first(),
-    ).toBeVisible({ timeout: 20_000 });
-    // Main flow uninterrupted: committed GOOD telemetry keeps growing after the reset.
-    const committedAfterBad = await domValue(page, "kpi-rows");
-    setFault("normal");
-    await pollUntil(async () => (await domValue(page, "kpi-rows")) > committedAfterBad, {
-      timeoutMs: 60_000,
-      label: "good committed telemetry resumes (loop never stalled)",
-    });
-  } finally {
-    setFault("normal");
-  }
+  const goodBefore = await domValue(page, "kpi-rows");
+  await pollUntil(async () => (await domValue(page, "kpi-rows")) > goodBefore, {
+    timeoutMs: 30_000,
+    label: "good committed telemetry immediately before item 1.5 injection",
+  });
+  const runId = `item15-e2e-${Date.now()}`;
+  // The script refuses the injection unless the existing long-running simulator is normal.
+  const pageZeroRefetch = page.waitForResponse(
+    (r) => r.url().includes("/api/dlq") && r.url().includes("limit=25") && r.ok(),
+    { timeout: 60_000 },
+  );
+  setFault("bad_asset", { runId });
+  await pollUntil(async () => (await domValue(page, "kpi-dlq")) === dlqBefore + 1, {
+    timeoutMs: 60_000,
+    label: "DLQ total grows by exactly one under bad_asset (same DOM)",
+  });
+  await pageZeroRefetch;
+  const matchingRow = page
+    .getByTestId("dlq-row")
+    .filter({ hasText: BAD_ASSET_ID })
+    .filter({ hasText: runId })
+    .first();
+  await expect(matchingRow).toBeVisible({ timeout: 20_000 });
+  await expect(matchingRow).toHaveAttribute("data-run-id", runId);
+  const committedAfterBad = await domValue(page, "kpi-rows");
+  await pollUntil(async () => (await domValue(page, "kpi-rows")) >= committedAfterBad + 3, {
+    timeoutMs: 60_000,
+    label: "good committed telemetry continues after the one bad envelope",
+  });
+  expect(await domValue(page, "kpi-dlq")).toBe(dlqBefore + 1);
   await assertNotReloaded(page);
 });
