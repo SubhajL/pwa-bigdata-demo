@@ -342,8 +342,10 @@ test.describe("real-bundle proofs (PIPE_GIS_ENABLED=1)", () => {
         timeout: 40_000,
       });
       await expect(marker).toHaveAttribute("data-status", /warning|critical/);
-      // The affected-customer panel stays visibly SIMULATED next to the real geometry.
-      await expect(page.getByText("ผู้ใช้น้ำที่ได้รับผลกระทบ")).toBeVisible();
+      // The affected-customer panel stays visibly SIMULATED next to the real geometry. Match the
+      // panel CardTitle EXACTLY: PR-J's "ดูรายชื่อผู้ใช้น้ำที่ได้รับผลกระทบ" drawer button contains
+      // this phrase, so a substring getByText resolves to 2 elements once MTP impact is enabled.
+      await expect(page.getByText("ผู้ใช้น้ำที่ได้รับผลกระทบ", { exact: true })).toBeVisible();
       await postScenario("normal");
       await expect(view).toHaveAttribute("data-highlighted-pipes", "", { timeout: 60_000 });
       const sameDocument = await page.evaluate(
