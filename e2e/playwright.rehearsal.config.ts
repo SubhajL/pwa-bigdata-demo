@@ -18,8 +18,8 @@ export default defineConfig({
   retries: 0,
   // Worst-case bounded-wait wall-clock must fit here so the archive write is ALWAYS reachable when
   // every wait returns (the "evidence survives a breach" guarantee): setup (openTwin ~35 s +
-  // resetToNormal ~65 s) + concurrent area/critical (≤45 s) + click/drawer (≤80 s) + recovery
-  // (≤60 s) ≈ 300 s, comfortably under this budget.
+  // full resetToNormal ~45 s) + concurrent incident journey (area ≤45 s + drawer ≤40 s) and
+  // critical (≤45 s) + full recovery (≤60 s) ≈ 225 s, comfortably under this budget.
   timeout: 420_000,
   expect: { timeout: 20_000 },
   reporter: [["list"]],

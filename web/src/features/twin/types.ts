@@ -169,6 +169,8 @@ export interface SignalState {
   readonly status: TwinStatus;
   readonly value: number | null;
   readonly observed_at: string | null;
+  /** Client-local incident-episode sequence; not part of the WebSocket contract. */
+  readonly episodeRevision?: number;
 }
 
 /** The live state accumulated for one device from its frames + the topology baseline. */

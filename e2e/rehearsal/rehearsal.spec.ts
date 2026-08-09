@@ -39,10 +39,30 @@ async function openTwin(page: Page): Promise<void> {
   await expect(page.getByText("เชื่อมต่อแล้ว")).toBeVisible({ timeout: 15_000 });
 }
 
+async function incidentClosed(page: Page): Promise<boolean> {
+  const [status, footprintCount, drawerCount, affectedPipeCount] = await Promise.all([
+    p2Status(page),
+    page.getByTestId("low-pressure-area").count(),
+    page.getByTestId("impact-drawer").count(),
+    page.locator('[data-affected="true"]').count(),
+  ]);
+  return (
+    status === "normal" &&
+    footprintCount === 0 &&
+    drawerCount === 0 &&
+    affectedPipeCount === 0
+  );
+}
+
+async function waitForIncidentClosed(page: Page, timeout: number): Promise<void> {
+  await expect
+    .poll(() => incidentClosed(page), { timeout, intervals: [100, 250, 500] })
+    .toBe(true);
+}
+
 async function resetToNormal(page: Page): Promise<void> {
   await postScenario("normal");
-  await expect.poll(() => p2Status(page), { timeout: 45_000 }).toBe("normal");
-  await expect(page.getByTestId("low-pressure-area")).toHaveCount(0);
+  await waitForIncidentClosed(page, 45_000);
 }
 
 test("Gate A2 rehearsal — the judge sequence, timed and archived", async ({ page }) => {
@@ -63,37 +83,38 @@ test("Gate A2 rehearsal — the judge sequence, timed and archived", async ({ pa
   const injectedAt = Date.now();
   await postScenario("pressure_drop");
 
-  // (1) trigger→footprint and (3) model-critical are measured CONCURRENTLY from the SAME injection,
-  // so model_critical_ms reflects the true time-to-`critical` (item 3.3, ≤30 s) and is never floored
-  // by footprint-render latency. Both resolve before any drawer opens, so the P-2 symbol is present
-  // throughout. Neither is asserted here — the ≤budget check happens once, in the final gate.
-  const areaAppeared = footprint
-    .waitFor({ state: "visible", timeout: CAP.area_ms })
-    .then(() => Date.now() - injectedAt);
+  // The literal 2.4 journey and the item-3.3 clock start CONCURRENTLY from the SAME injection.
+  // The operator journey clicks as soon as the footprint appears; waiting for model-critical first
+  // creates an avoidable incident-lifetime race and does not match the judge's visible sequence.
+  const incidentJourney = (async (): Promise<
+    Pick<RehearsalTimings, "trigger_to_area_ms" | "click_to_drawer_ms">
+  > => {
+    await footprint.waitFor({ state: "visible", timeout: CAP.area_ms });
+    const trigger_to_area_ms = Date.now() - injectedAt;
+
+    const clickedAt = Date.now();
+    await footprint.click();
+    await expect(drawer).toBeVisible({ timeout: CAP.drawer_ms });
+    // \b200\b, not "200": a substring match would also accept "1,200"/"2000".
+    await expect(drawer.getByTestId("impact-count")).toContainText(/\b200\b/, {
+      timeout: CAP.drawer_ms,
+    });
+    return { trigger_to_area_ms, click_to_drawer_ms: Date.now() - clickedAt };
+  })();
   const criticalRendered = expect
     .poll(() => p2Status(page), { timeout: CAP.critical_ms, intervals: [50, 100, 200] })
     .toBe("critical")
     .then(() => Date.now() - injectedAt);
-  const [trigger_to_area_ms, model_critical_ms] = await Promise.all([areaAppeared, criticalRendered]);
+  const [{ trigger_to_area_ms, click_to_drawer_ms }, model_critical_ms] = await Promise.all([
+    incidentJourney,
+    criticalRendered,
+  ]);
 
-  // (2) click the footprint → the exactly-200 impact drawer is visible.
-  const clickedAt = Date.now();
-  await footprint.click();
-  await expect(drawer).toBeVisible({ timeout: CAP.drawer_ms });
-  // \b200\b, not "200": a substring match would also accept "1,200"/"2000".
-  await expect(drawer.getByTestId("impact-count")).toContainText(/\b200\b/, { timeout: CAP.drawer_ms });
-  const click_to_drawer_ms = Date.now() - clickedAt;
-
-  // (4) recovery: normal → footprint AND drawer both cleared, measured as ONE bounded wait (not two
-  // sequential caps) so worst-case recovery is a single cap, keeping the total under the timeout.
+  // (4) recovery ends only when the complete episode is closed: normal symbol, no footprint,
+  // no highlighted pipe, and no drawer. One bounded poll keeps the total under the timeout.
   const recoveredAt = Date.now();
   await postScenario("normal");
-  await expect
-    .poll(async () => (await footprint.count()) === 0 && (await drawer.count()) === 0, {
-      timeout: CAP.recovery_ms,
-      intervals: [100, 250, 500],
-    })
-    .toBe(true);
+  await waitForIncidentClosed(page, CAP.recovery_ms);
   const recovery_ms = Date.now() - recoveredAt;
 
   const timings: RehearsalTimings = {

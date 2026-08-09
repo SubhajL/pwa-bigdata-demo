@@ -99,6 +99,33 @@ describe("applyFrame — reducer (R5, ordering)", () => {
     m = applyFrame(m, f({ status: "normal", observed_at: "2026-01-02T00:00:00Z" }));
     expect(m.get("P-2")!.perSignal.pressure_bar.status).toBe("normal");
   });
+
+  it("increments the incident episode across equal and missing-timestamp recovery boundaries", () => {
+    let m = applyFrame(empty, f({ observed_at: "2026-01-02T00:00:00Z" }), 2);
+    expect(m.get("P-2")!.perSignal.pressure_bar.episodeRevision).toBe(1);
+    m = applyFrame(m, f({ status: "normal", observed_at: "2026-01-02T00:00:00Z" }), 2);
+    expect(m.get("P-2")!.perSignal.pressure_bar.episodeRevision).toBe(2);
+    m = applyFrame(m, f({ observed_at: null }), 2);
+    expect(m.get("P-2")!.perSignal.pressure_bar.episodeRevision).toBe(3);
+  });
+
+  it("keeps one incident episode across continued non-normal frames", () => {
+    let m = applyFrame(empty, f({ observed_at: "2026-01-02T00:00:00Z" }), 2);
+    m = applyFrame(m, f({ status: "critical", observed_at: "2026-01-02T00:00:01Z" }), 2);
+    m = applyFrame(m, f({ status: "warning", observed_at: null }), 2);
+    expect(m.get("P-2")!.perSignal.pressure_bar.episodeRevision).toBe(1);
+  });
+
+  it.each([
+    { label: "normal", boundary: { status: "normal" as const, value: 4 } },
+    { label: "spike", boundary: { status: "critical" as const, value: 9 } },
+    { label: "nodata", boundary: { status: "nodata" as const, value: null } },
+  ])("advances the episode across a $label non-drop boundary", ({ boundary }) => {
+    let m = applyFrame(empty, f({}), 2);
+    m = applyFrame(m, f(boundary), 2);
+    m = applyFrame(m, f({ observed_at: null }), 2);
+    expect(m.get("P-2")!.perSignal.pressure_bar.episodeRevision).toBe(3);
+  });
 });
 
 describe("useTwinSocket — lifecycle", () => {
