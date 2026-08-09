@@ -70,8 +70,10 @@ test("2.4 — pressure-drop impact joins pipe topology to affected customers (it
   expect(impact.count).toBeGreaterThan(0);
   expect(impact.affected_pipe_ids.length).toBeGreaterThan(1);
   // The ImpactPanel is present on the twin (renders the customer list when a drop is active).
+  // Match the CardTitle EXACTLY: PR-J's "ดูรายชื่อผู้ใช้น้ำที่ได้รับผลกระทบ" drawer button contains
+  // this phrase, so a substring getByText resolves to 2 elements once MTP impact is enabled.
   await page.goto("/operations");
-  await expect(page.getByText("ผู้ใช้น้ำที่ได้รับผลกระทบ")).toBeVisible();
+  await expect(page.getByText("ผู้ใช้น้ำที่ได้รับผลกระทบ", { exact: true })).toBeVisible();
 });
 
 test("2.5 — the twin renders ≥3 distinct components (source-structure corroboration)", async ({ page }) => {
