@@ -128,15 +128,36 @@ const DROP = {
   observed_at: "2026-08-05T10:00:00Z",
 } as const;
 const RECOVER = { ...DROP, status: "normal", value: 4.0, observed_at: "2026-08-05T10:00:05Z" } as const;
+const REDROP_UNTIMED = {
+  event_version: 1,
+  kind: "status",
+  asset_id: "P-2",
+  signal: "pressure_bar",
+  status: "critical",
+  value: 1.0,
+} as const;
+const RECOVER_EQUAL = { ...RECOVER, observed_at: DROP.observed_at } as const;
+const RECOVER_UNTIMED = { ...REDROP_UNTIMED, status: "normal", value: 4.0 } as const;
+const SPIKE = { ...DROP, value: 9.0, observed_at: "2026-08-05T10:00:05Z" } as const;
+const SPIKE_EQUAL = { ...SPIKE, observed_at: DROP.observed_at } as const;
+const SPIKE_UNTIMED = { ...REDROP_UNTIMED, value: 9.0 } as const;
+const NODATA = {
+  ...DROP,
+  status: "nodata",
+  value: null,
+  observed_at: "2026-08-05T10:00:05Z",
+} as const;
+const NODATA_EQUAL = { ...NODATA, observed_at: DROP.observed_at } as const;
+const NODATA_UNTIMED = { ...REDROP_UNTIMED, status: "nodata", value: null } as const;
 const REDROP = { ...DROP, observed_at: "2026-08-05T10:00:10Z" } as const;
 
-async function mountDropped(): Promise<FakeSocket> {
+async function mountDropped(drop: object = DROP): Promise<FakeSocket> {
   render(<OperationsTwinScreen />);
   await waitFor(() => expect(screen.getByTestId("twin-schematic")).toBeInTheDocument());
   expect(sockets.length).toBeGreaterThan(0);
   const socket = sockets[0];
   act(() => socket.open());
-  act(() => socket.send(DROP));
+  act(() => socket.send(drop));
   await waitFor(() => expect(screen.getByTestId("low-pressure-area")).toBeInTheDocument());
   return socket;
 }
@@ -192,28 +213,92 @@ describe("PR-J — clickable low-pressure impact (R14/R19/R20)", () => {
     expect(screen.queryByTestId("low-pressure-area")).toBeNull();
   });
 
-  it("T7f (R12/R22): a same-asset re-drop after recovery does NOT auto-reopen, nor show stale detail", async () => {
+  it.each([
+    { label: "newer timestamps", drop: DROP, recover: RECOVER, redrop: REDROP },
+    { label: "equal timestamps", drop: DROP, recover: RECOVER_EQUAL, redrop: DROP },
+    {
+      label: "missing timestamps",
+      drop: REDROP_UNTIMED,
+      recover: RECOVER_UNTIMED,
+      redrop: REDROP_UNTIMED,
+    },
+    { label: "a newer-timestamp spike", drop: DROP, recover: SPIKE, redrop: REDROP },
+    { label: "an equal-timestamp spike", drop: DROP, recover: SPIKE_EQUAL, redrop: DROP },
+    {
+      label: "a missing-timestamp spike",
+      drop: REDROP_UNTIMED,
+      recover: SPIKE_UNTIMED,
+      redrop: REDROP_UNTIMED,
+    },
+    { label: "newer-timestamp nodata", drop: DROP, recover: NODATA, redrop: REDROP },
+    { label: "equal-timestamp nodata", drop: DROP, recover: NODATA_EQUAL, redrop: DROP },
+    {
+      label: "missing-timestamp nodata",
+      drop: REDROP_UNTIMED,
+      recover: NODATA_UNTIMED,
+      redrop: REDROP_UNTIMED,
+    },
+  ])("T7f (R12/R22): batched recovery/re-drop with $label starts fresh and closed", async ({ drop, recover, redrop }) => {
     stubFetch();
-    const socket = await mountDropped();
+    const socket = await mountDropped(drop);
     fireEvent.click(screen.getByTestId("low-pressure-area"));
     const drawer = await screen.findByTestId("impact-drawer");
     fireEvent.click(within(drawer).getAllByTestId("customer-select")[0]); // select a customer
     await waitFor(() => expect(screen.getByTestId("customer-detail")).toBeInTheDocument());
 
-    act(() => socket.send(RECOVER));
-    await waitFor(() => expect(screen.queryByTestId("impact-drawer")).toBeNull());
+    const impactRequestsBefore = fetchedUrls.filter((url) =>
+      url.includes("/api/twin/impact/"),
+    ).length;
 
-    // Re-drop the SAME asset: the footprint returns, but the drawer must stay CLOSED (no click yet).
-    act(() => socket.send(REDROP));
+    // React may batch both frames into one render. The episode changes even if the intermediate
+    // `droppedAsset = null` state is never rendered, so asset-only ownership is insufficient.
+    act(() => {
+      socket.send(recover);
+      socket.send(redrop);
+    });
+
+    // Re-drop the SAME asset: the footprint returns, but the old drawer/detail must be closed and
+    // the new episode must own a fresh impact request rather than reusing the old P-2 result.
     await waitFor(() => expect(screen.getByTestId("low-pressure-area")).toBeInTheDocument());
-    await new Promise((r) => setTimeout(r, 30));
-    expect(screen.queryByTestId("impact-drawer")).toBeNull();
+    await waitFor(() => expect(screen.queryByTestId("impact-drawer")).toBeNull());
+    expect(screen.queryByTestId("customer-detail")).toBeNull();
+    await waitFor(() => {
+      const impactRequestsAfter = fetchedUrls.filter((url) =>
+        url.includes("/api/twin/impact/"),
+      ).length;
+      expect(impactRequestsAfter).toBeGreaterThan(impactRequestsBefore);
+    });
 
     // Opening it now shows the LIST, not the previously-selected customer's stale detail.
     fireEvent.click(screen.getByTestId("low-pressure-area"));
     const reopened = await screen.findByTestId("impact-drawer");
     expect(within(reopened).getAllByTestId("customer-row").length).toBe(25);
     expect(screen.queryByTestId("customer-detail")).toBeNull();
+  });
+
+  it.each([
+    { label: "newer timestamp", continued: { ...DROP, observed_at: "2026-08-05T10:00:01Z" } },
+    { label: "equal timestamp", continued: DROP },
+    { label: "missing timestamp", continued: REDROP_UNTIMED },
+  ])("T7f-continuity: continued low pressure with $label keeps the incident open", async ({ continued }) => {
+    stubFetch();
+    const socket = await mountDropped();
+    fireEvent.click(screen.getByTestId("low-pressure-area"));
+    const drawer = await screen.findByTestId("impact-drawer");
+    fireEvent.click(within(drawer).getAllByTestId("customer-select")[0]);
+    await waitFor(() => expect(screen.getByTestId("customer-detail")).toBeInTheDocument());
+    const impactRequestsBefore = fetchedUrls.filter((url) =>
+      url.includes("/api/twin/impact/"),
+    ).length;
+
+    act(() => socket.send(continued));
+
+    expect(screen.getByTestId("impact-drawer")).toBe(drawer);
+    expect(screen.getByTestId("customer-detail")).toBeInTheDocument();
+    const impactRequestsAfter = fetchedUrls.filter((url) =>
+      url.includes("/api/twin/impact/"),
+    ).length;
+    expect(impactRequestsAfter).toBe(impactRequestsBefore);
   });
 
   it("T7g (R1): a drop fetches the impact-zone GeoJSON for the map layer", async () => {

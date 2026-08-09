@@ -53,29 +53,57 @@ export function parseFrame(raw: unknown): TwinEventFrame | null {
   return frame as unknown as TwinEventFrame;
 }
 
+function isLowPressureState(
+  signal: string,
+  state: Pick<SignalState, "status" | "value">,
+  pressureLow: number | null,
+): boolean {
+  return (
+    signal === "pressure_bar" &&
+    pressureLow != null &&
+    (state.status === "warning" || state.status === "critical") &&
+    state.value != null &&
+    Number.isFinite(state.value) &&
+    state.value < pressureLow
+  );
+}
+
 /** Fold one data frame into the per-asset live map, rejecting an out-of-order same-key frame. */
 export function applyFrame(
   byAsset: ReadonlyMap<string, DeviceLiveState>,
   frame: TwinEventFrame,
+  pressureLow: number | null = null,
 ): Map<string, DeviceLiveState> {
   const asset = frame.asset_id;
   const base = new Map(byAsset);
   if (asset == null) return base;
   const prev = base.get(asset) ?? { perSignal: {}, health: null };
-  const incoming: SignalState = {
+  const incomingBase = {
     status: frame.status ?? "nodata",
     value: frame.value ?? null,
     observed_at: frame.observed_at ?? null,
   };
 
   if (frame.kind === "health") {
-    if (prev.health && !isNewer(incoming.observed_at, prev.health.observed_at)) return base;
+    if (prev.health && !isNewer(incomingBase.observed_at, prev.health.observed_at)) return base;
+    const incoming: SignalState = incomingBase;
     base.set(asset, { ...prev, health: incoming });
     return base;
   }
   const signal = frame.signal ?? "unknown";
   const existing = prev.perSignal[signal];
-  if (existing && !isNewer(incoming.observed_at, existing.observed_at)) return base;
+  if (existing && !isNewer(incomingBase.observed_at, existing.observed_at)) return base;
+  // A pressure drop remains one episode while low frames continue. Any accepted crossing
+  // between drop and non-drop (normal, nodata, or a high-pressure spike) is a lifetime boundary.
+  // Keeping this in the reducer preserves both crossings when React batches them into one render.
+  const wasLowPressure = existing != null && isLowPressureState(signal, existing, pressureLow);
+  const isLowPressure = isLowPressureState(signal, incomingBase, pressureLow);
+  const crossesEpisodeBoundary = existing == null || wasLowPressure !== isLowPressure;
+  const incoming: SignalState = {
+    ...incomingBase,
+    episodeRevision:
+      (existing?.episodeRevision ?? 0) + (crossesEpisodeBoundary ? 1 : 0),
+  };
   base.set(asset, { ...prev, perSignal: { ...prev.perSignal, [signal]: incoming } });
   return base;
 }
@@ -87,7 +115,7 @@ export interface UseTwinSocketResult {
   readonly generation: number;
 }
 
-export function useTwinSocket(): UseTwinSocketResult {
+export function useTwinSocket(pressureLow: number | null = null): UseTwinSocketResult {
   const [connection, setConnection] = useState<ConnectionState>("connecting");
   const [byAsset, setByAsset] = useState<Map<string, DeviceLiveState>>(() => new Map());
   const [generation, setGeneration] = useState(0);
@@ -95,6 +123,12 @@ export function useTwinSocket(): UseTwinSocketResult {
   const genRef = useRef(0);
   const socketRef = useRef<WebSocket | null>(null);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Band refreshes must affect classification without reconnecting the socket or making its
+  // lifecycle effect depend on an API response object.
+  const pressureLowRef = useRef(pressureLow);
+  useEffect(() => {
+    pressureLowRef.current = pressureLow;
+  }, [pressureLow]);
 
   useEffect(() => {
     genRef.current += 1;
@@ -158,7 +192,7 @@ export function useTwinSocket(): UseTwinSocketResult {
           return;
         }
         if (frame.kind === "busy") return; // the close that follows drives the backoff
-        setByAsset((prev) => applyFrame(prev, frame));
+        setByAsset((prev) => applyFrame(prev, frame, pressureLowRef.current));
       };
       const onGone = (): void => {
         if (myGen !== genRef.current || intentional) return;

@@ -66,6 +66,11 @@ const CONNECTION_LABEL: Record<string, string> = {
   disabled: "ปิดการรับข้อมูล",
 };
 
+interface PressureIncident {
+  readonly assetId: string;
+  readonly key: string;
+}
+
 /**
  * Operations / SCADA digital twin (scored items 2.1–2.5).
  *
@@ -79,15 +84,17 @@ const CONNECTION_LABEL: Record<string, string> = {
  * browser render and real zoom are PR-17's Playwright pass.
  */
 export function OperationsTwinScreen(): JSX.Element {
-  const { connection, byAsset, generation } = useTwinSocket();
+  const [bands, setBands] = useState<BandsResponse | null>(null);
+  const { connection, byAsset, generation } = useTwinSocket(
+    bands?.bands.pressure_bar?.low ?? null,
+  );
 
   const [topology, setTopology] = useState<TwinTopology | null>(null);
-  const [bands, setBands] = useState<BandsResponse | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [sec, setSec] = useState<SecResponse | null>(null);
   const [impact, setImpact] = useState<ImpactResponse | null>(null);
-  const [impactAsset, setImpactAsset] = useState<string | null>(null);
+  const [impactIncidentKey, setImpactIncidentKey] = useState<string | null>(null);
   const [resyncTick, setResyncTick] = useState(0);
 
   // The GIS view (PR-H). Loaded lazily on first switch — a dark stack (404) or a broken
@@ -103,12 +110,12 @@ export function OperationsTwinScreen(): JSX.Element {
   // footprint OR a highlighted pipe, in either view. The impact zone GeoJSON is fetched for the
   // GIS canvas layer; the footprint affordance itself needs only `impact.zone`.
   //
-  // Recovery clearing is RENDER-DERIVED, not an effect: the drawer is "open" only while
-  // `openForAsset` still names the CURRENTLY dropped asset. A recovery makes droppedAsset null, so
-  // the drawer closes with no clearing setState (the codebase's derive-don't-store convention).
-  // The asset id (not the impact object) is the identity BECAUSE the resync poll re-fetches impact
-  // into a fresh object mid-incident — a reference key would spuriously close the open drawer.
-  const [openForAsset, setOpenForAsset] = useState<string | null>(null);
+  // Drawer ownership uses the pressure episode, not just the asset. React can batch
+  // P-2 recovery + P-2 re-drop into one render, so an asset-only key would keep the old drawer and
+  // customer selection alive across two distinct incidents. The socket reducer's local episode
+  // revision advances across every drop/non-drop boundary, including normal, nodata, or a spike
+  // with equal/missing timestamps, while remaining stable during sustained low pressure/resyncs.
+  const [openForIncidentKey, setOpenForIncidentKey] = useState<string | null>(null);
   const [selectedCustomerId, setSelectedCustomerId] = useState<string | null>(null);
   // The SETTLED detail outcome for one customer: `{id, detail}` (detail null = the fetch failed).
   // Keyed by id so we can distinguish "still loading" from "loaded-but-failed" — a plain
@@ -230,22 +237,31 @@ export function OperationsTwinScreen(): JSX.Element {
   // The active pressure drop: the device whose current pressure_bar frame is a drop. A recovery
   // (pressure back to normal) or a spike clears it automatically, and a flow frame cannot mask it
   // because it lives in a separate per-signal slot.
-  const droppedAsset = useMemo((): string | null => {
+  const activeIncident = useMemo((): PressureIncident | null => {
     if (topology == null || bands == null) return null;
     // The MOST RECENT active drop wins, by its pressure frame's observed_at — not topology
     // order. So if A stays low and B drops later, B becomes active; and if B then recovers, A
     // (still dropped) is picked. A null timestamp sorts oldest.
-    let best: { asset: string; at: string } | null = null;
+    let best: { assetId: string; observedAt: string } | null = null;
     for (const device of topology.devices) {
       const ps = byAsset.get(device.asset_id)?.perSignal.pressure_bar;
       if (ps == null) continue;
       const frame: TwinEventFrame = { kind: "status", signal: "pressure_bar", status: ps.status, value: ps.value };
       if (!isPressureDrop(frame, bands)) continue;
-      const at = ps.observed_at ?? "";
-      if (best == null || at > best.at) best = { asset: device.asset_id, at };
+      const observedAt = ps.observed_at ?? "";
+      if (best == null || observedAt > best.observedAt) {
+        best = { assetId: device.asset_id, observedAt };
+      }
     }
-    return best?.asset ?? null;
+    return best == null
+      ? null
+      : {
+          assetId: best.assetId,
+          key: `${best.assetId}:${byAsset.get(best.assetId)?.perSignal.pressure_bar.episodeRevision ?? 0}`,
+        };
   }, [topology, bands, byAsset]);
+  const droppedAsset = activeIncident?.assetId ?? null;
+  const incidentKey = activeIncident?.key ?? null;
 
   // Fetch impact for the dropped asset's outgoing pipes; a newer drop/clear supersedes the
   // previous via the request token. setState happens ONLY in the async callback (never
@@ -253,7 +269,7 @@ export function OperationsTwinScreen(): JSX.Element {
   const impactReq = useRef(0);
   useEffect(() => {
     const token = ++impactReq.current;
-    if (droppedAsset == null || topology == null) return;
+    if (droppedAsset == null || incidentKey == null || topology == null) return;
     const device = topology.devices.find((d) => d.asset_id === droppedAsset);
     // Distinct outgoing pipe_ids — a branching node can list the same id twice, and one impact
     // request per id is enough (customers are merged/deduped below).
@@ -267,12 +283,12 @@ export function OperationsTwinScreen(): JSX.Element {
         // order-independently (PR-J R20 — see mergeImpactResults). The footprint renders only when
         // `zone` survives, and the breakdown must be exact regardless of per-pipe result order.
         setImpact(mergeImpactResults(results, pipeIds[0]));
-        setImpactAsset(droppedAsset);
+        setImpactIncidentKey(incidentKey);
       } catch {
-        if (token === impactReq.current) setImpactAsset(null);
+        if (token === impactReq.current) setImpactIncidentKey(null);
       }
     })();
-  }, [droppedAsset, topology]);
+  }, [droppedAsset, incidentKey, topology]);
 
   // SEC for the selected device; a newer selection supersedes the previous. Again, setState
   // only in the async callback; loading is derived from whether `sec` is for `selected`.
@@ -296,10 +312,10 @@ export function OperationsTwinScreen(): JSX.Element {
     })();
   }, [selected, selectedStatus]);
 
-  // Render-derived: show impact/affected only while a drop is active AND the fetched impact is
-  // for that asset (so a cleared or superseded drop shows nothing, with no reset-setState).
-  const activeImpact = droppedAsset != null && impactAsset === droppedAsset ? impact : null;
-  const impactLoading = droppedAsset != null && impactAsset !== droppedAsset;
+  // Render-derived: show impact/affected only while a drop is active AND the fetched impact belongs
+  // to that exact episode (so a cleared or superseded drop shows nothing, with no reset-setState).
+  const activeImpact = incidentKey != null && impactIncidentKey === incidentKey ? impact : null;
+  const impactLoading = incidentKey != null && impactIncidentKey !== incidentKey;
   const affectedPipeIds: ReadonlySet<string> = useMemo(
     () => new Set(activeImpact?.affected_pipe_ids ?? []),
     [activeImpact],
@@ -313,8 +329,8 @@ export function OperationsTwinScreen(): JSX.Element {
   // recovery clearing stays render-derived.
   const openImpactDrawer = useCallback((): void => {
     setSelectedCustomerId(null);
-    setOpenForAsset(droppedAsset);
-  }, [droppedAsset]);
+    setOpenForIncidentKey(incidentKey);
+  }, [incidentKey]);
   // Derived detail view-state (like SEC): a settled outcome counts only when its id matches the
   // current selection. `loading` = no settled outcome yet; `error` = settled but failed (detail
   // null) — so a failure shows an explicit retry, never a permanent spinner.
@@ -371,23 +387,23 @@ export function OperationsTwinScreen(): JSX.Element {
   // (the resync poll churns the impact object mid-incident); the reset is idempotent and cannot
   // cascade (its guard is false once it has run).
   const clearRecoveredImpact = useCallback((): void => {
-    setOpenForAsset(null);
+    setOpenForIncidentKey(null);
     setSelectedCustomerId(null);
     setDetailState(null);
     setImpactZone(null);
-    setImpactAsset(null);
+    setImpactIncidentKey(null);
   }, []);
   useEffect(() => {
-    // Clear on recovery (droppedAsset → null) AND when the incident MOVES to a different asset
-    // while a drawer is open for the old one (openForAsset no longer matches). The latter is
-    // unreachable in the current single-asset (P-2-only) demo, but closing it unconditionally
-    // keeps the same-asset-reopen defence sound for any future multi-asset scenario. Idempotent
-    // and non-cascading: once openForAsset is null, the second clause is false.
-    if (droppedAsset == null || (openForAsset != null && openForAsset !== droppedAsset)) {
+    // Clear on recovery AND whenever the episode changes while a drawer is open. Episode identity
+    // catches both a moved-asset drop and a React-batched same-asset recovery/re-drop.
+    if (
+      incidentKey == null ||
+      (openForIncidentKey != null && openForIncidentKey !== incidentKey)
+    ) {
       // eslint-disable-next-line react-hooks/set-state-in-effect -- intentional reset-on-recovery (above)
       clearRecoveredImpact();
     }
-  }, [droppedAsset, openForAsset, clearRecoveredImpact]);
+  }, [incidentKey, openForIncidentKey, clearRecoveredImpact]);
 
   // The bound pipe highlighted while its scenario asset is the active drop. Passed both as the
   // map's highlight filter AND (via the ref inside GisNetworkView) as the set whose LINE click
@@ -493,13 +509,13 @@ export function OperationsTwinScreen(): JSX.Element {
       )}
       {/* One shared impact drawer at the screen root — reachable from both views (PR-J). Mounted
           only while its incident is still the active one, so recovery (activeImpact → null) and a
-          re-drop (a fresh impact object) both close it with no clearing effect, and each open
+          re-drop (a fresh episode key) both close it with no clearing effect, and each open
           mounts fresh (filter/page reset to defaults). */}
-      {activeImpact != null && openForAsset === droppedAsset && (
+      {activeImpact != null && openForIncidentKey === incidentKey && (
         <AffectedCustomerDrawer
           impact={activeImpact}
           open={true}
-          onClose={() => setOpenForAsset(null)}
+          onClose={() => setOpenForIncidentKey(null)}
           selectedCustomerId={selectedCustomerId}
           detail={customerDetail}
           detailLoading={detailLoading}
