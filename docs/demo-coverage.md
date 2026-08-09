@@ -41,9 +41,10 @@ the complete Gate A2 bundle. **A changed candidate re-opens acceptance:** any tr
 SHA, producing the retained, auditable manifest that finally binds Gate A2 to one exact SHA.
 
 **Still open, optional and gated (not scored):** activating the REAL Rayong/Map Ta Phut geometry
-(`PIPE_GIS_ENABLED=1`) awaits recorded data-owner redistribution permission; a true-cold
-(`CONFIRM_VOLUME_RESET=1`) acceptance runs only under explicit destructive authorization. Neither
-blocks the five Topic-3 rows accepted (Gate A1) at `PIPE_GIS_ENABLED=0`.
+(`PIPE_GIS_ENABLED=1`) now has recorded data-owner permission (local display to evaluators; bundle
+stays local — see `docs/data/pipe-ry-provenance.md`), so it can be enabled on a judged stack; a
+true-cold (`CONFIRM_VOLUME_RESET=1`) acceptance runs only under explicit destructive authorization.
+Neither blocks the five Topic-3 rows accepted (Gate A1) at `PIPE_GIS_ENABLED=0`.
 
 ---
 
@@ -72,8 +73,9 @@ blocks the five Topic-3 rows accepted (Gate A1) at `PIPE_GIS_ENABLED=0`.
 specs, including a global SIMULATED-marker check, the demo-director transitions plus the PR-J
 clickable low-pressure journey in `scenario-transitions.spec.ts`, and the PR-H GIS view specs in
 `topic2-gis.spec.ts` (dark-landing UX always; the six `PIPE_GIS_ENABLED`-gated proofs — the four
-real-geometry proofs plus two PR-J GIS-view checks — run only on a locally GIS-enabled stack
-and are NOT part of scored evidence until data-owner permission is recorded). The PR-D/PR-E literal
+real-geometry proofs plus two PR-J GIS-view checks — run only on a locally GIS-enabled stack and
+remain optional — NOT part of the scored evidence; the local-display permission grant does not
+promote them, and the scored 16 items are accepted at `PIPE_GIS_ENABLED=0`). The PR-D/PR-E literal
 oracles are DELIVERED and ACCEPTED at **Gate A1 @ `b596846`** (a complete single-SHA acceptance),
 which closed the five formerly-pending Topic-3 rows (3.1/3.2/3.4/3.5/3.6). The rest of the current
 matrix — notably the post-`b596846` PR-I/PR-J work behind item 2.4 — is accepted only at the final
@@ -128,7 +130,8 @@ These score in the **written 80% technical proposal**, not the live demo.
   candidate Compose stack/endpoints and trusted make executable, and performs a confirmed cold
   reset in the same execution as its gate. **Still optional and separately gated:** the true-cold
   (`CONFIRM_VOLUME_RESET=1`) result needs explicit destructive authorization, and REAL-geometry
-  activation (`PIPE_GIS_ENABLED=1`) needs recorded data-owner permission.
+  activation (`PIPE_GIS_ENABLED=1`) now has recorded data-owner permission (local display; bundle
+  stays local — see `docs/data/pipe-ry-provenance.md`).
 - **Stack readiness:** Run `make demo-preflight` → `✓ DEMO READY`, then walk
   `docs/demo-runbook.md`; a preflight result describes the running stack, and a changed candidate
   re-runs warm acceptance at its own merged SHA.

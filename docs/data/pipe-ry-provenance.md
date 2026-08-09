@@ -23,17 +23,21 @@ cannot approve its own replacement.
 
 ## Permission status
 
-**PENDING.** The dataset owner has not yet recorded written permission to transform,
-redistribute, or display this data to evaluators.
+**GRANTED (local display), 2026-08-09.** Grantor: Subhaj Limanond, dataset owner. Scope:
+permission to transform and DISPLAY the Rayong `PIPE RY` geometry to POC evaluators. The
+generated bundle stays local — it is NOT redistributed, committed, or hosted; only this
+permission record and the (already-dark) code are committed. Rotating the source or widening
+the scope to redistribution requires a new recorded grant.
 
 Consequences, enforced in code:
 
 - `data/curated/pipe_ry/` (the generated bundle) is **git-ignored**; the builder writes
-  only there by default. Nothing source-derived is committed or hosted.
+  only there by default. Nothing source-derived is committed or hosted — the grant above is
+  display-only and does not change this.
 - `PIPE_GIS_ENABLED` defaults to **off** everywhere. The API answers 404 while off and
   503 for a missing/drifted bundle while on — it never substitutes synthetic geometry.
-- When permission is granted, record the grantor, date, and scope here in place of this
-  paragraph before enabling the flag for any judged run.
+- The grantor, date, and scope are recorded in the status line above; the flag may be
+  enabled for a judged run only under that scope (local display to evaluators).
 - **Rebuild on deploy (PR-R3):** a bundle built before PR-R3 lacks the `source.audit`
   record and the strict GeoJSON-member checks, so the API now fails it CLOSED (503). Before
   enabling `PIPE_GIS_ENABLED` on any stack, re-run `make gis-build GIS_SOURCE=…

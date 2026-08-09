@@ -27,6 +27,7 @@ MAKEFILE = REPO / "Makefile"
 PREFLIGHT = REPO / "scripts" / "demo-preflight.sh"
 PANEL = REPO / "web" / "src" / "features" / "twin" / "DemoScenarioPanel.tsx"
 MTP_DOC = REPO / "docs" / "data" / "map-ta-phut-customer-profile.md"
+PIPE_GIS_PROVENANCE = REPO / "docs" / "data" / "pipe-ry-provenance.md"
 
 #: Judge-facing files whose prose may describe the seeded/affected customer list.
 _CUSTOMER_CLAIM_FILES = (RUNBOOK, COVERAGE, E2E_README, PREFLIGHT, MTP_DOC)
@@ -156,6 +157,20 @@ def test_coverage_records_accepted_gates() -> None:
     section = gates.group(0)
     assert "PIPE_GIS_ENABLED=1" in section and re.search(r"permission", section), (
         "the optional-gates section must bind REAL-geometry activation to data-owner permission"
+    )
+    # The grant is LOCAL-only: the GIS section must say 'local' and must NOT claim public
+    # redistribution/hosting (QCHECK R3 — else demo-coverage could overclaim independently).
+    assert re.search(r"\blocal\b", section, re.I), (
+        "the optional-gates GIS scope must record the LOCAL-only permission"
+    )
+    forbidden_scope = r"public|redistribut|hosted|portal|download|external"
+    assert re.search(forbidden_scope, section, re.I) is None, (
+        "docs/demo-coverage.md claims public/redistribution/hosted/portal GIS — grant is local-only"
+    )
+    # The stale "needs recorded … permission" phrase must not return ANYWHERE (QCHECK R5: it can
+    # regress in the bottom-line bullet, outside the section above — permission IS recorded).
+    assert "needs recorded data-owner permission" not in coverage, (
+        "docs/demo-coverage.md reverted to 'needs recorded data-owner permission' — it is recorded"
     )
     has_reset = "CONFIRM_VOLUME_RESET" in section
     has_auth = re.search(r"authoriz|destructive", section, re.I) is not None
@@ -386,3 +401,86 @@ def test_provenance_doc_discloses_the_branch_and_device_seams() -> None:
     assert "5531021" in doc and "5531022" in doc, "branch-code mismatch disclosure missing"
     assert "P-2" in doc and "V-9" in doc, "device-roster seam disclosure missing"
     assert "SIMULATED" in doc, "the binding must be disclosed as simulated"
+
+
+def test_provenance_permission_is_recorded() -> None:
+    """The code only activates REAL geometry against a RECORDED grant. Once permission is
+    recorded, the Permission-status section must state the grant — grantor, date, and the
+    local-only scope (display to evaluators; bundle not redistributed/committed) — and must NOT
+    still mark it PENDING. The approval fingerprint / bundle hash must stay OUT of the committed
+    doc (they identify a private delivery), and every non-claim + the fail-closed serve-time
+    boundary must remain intact so a granted status cannot silently widen what is claimed."""
+    doc = _read(PIPE_GIS_PROVENANCE)
+    section = re.search(r"## Permission status[\s\S]*?(?=\n## )", doc)
+    assert section is not None, "provenance.md lost its '## Permission status' section"
+    perm = section.group(0)
+
+    # The recorded grant: not PENDING; granted; named grantor; dated; transform + display scope.
+    assert re.search(r"\bpending\b", perm, re.I) is None, (
+        "provenance.md still marks GIS permission pending — record the grant before any judged run"
+    )
+    assert re.search(r"\bgranted\b", perm, re.I), "the section must record permission GRANTED"
+    assert "Subhaj Limanond" in perm, "the grant must name the recorded grantor (dataset owner)"
+    assert re.search(r"\b2026-08-09\b", perm), "the grant must record its date (2026-08-09)"
+    assert re.search(r"\btransform\b", perm, re.I), "the grant scope must state 'transform'"
+    assert re.search(r"\bdisplay\b", perm, re.I) and re.search(r"\bevaluator", perm, re.I), (
+        "the grant scope must state display-to-evaluators"
+    )
+    # Local-only limit — the NEGATED clause (QCHECK MED: existence of "committed"/"hosted" is not
+    # enough; they must be negated): "NOT redistributed, committed, or hosted" + stays local.
+    assert re.search(r"not\s+redistributed,\s*committed,?\s*or\s+hosted", perm, re.I), (
+        "the grant must record the exact negated limit 'NOT redistributed, committed, or hosted'"
+    )
+    assert re.search(r"\blocal\b", perm, re.I), "the grant must record the bundle stays local"
+    assert re.search(r"widen[\s\S]{0,80}new recorded grant", perm, re.I), (
+        "the grant must state that widening to redistribution needs a NEW recorded grant"
+    )
+    # …and that policy must not be INVERTED (QCHECK R5): "widening … does not require a new grant".
+    invert = r"widen[\s\S]{0,40}(?:does\s+not|do\s+not|n't)\s+requir"
+    assert re.search(invert, perm, re.I) is None, (
+        "provenance.md inverts the widening policy ('does not require a new grant') — it must not"
+    )
+    # The ACTUAL absence of a 64-hex approval value in the committed doc (not merely a disclaimer,
+    # QCHECK MED) — CASE-INSENSITIVE so an upper/mixed-case SHA-256 cannot leak past the guard.
+    assert re.search(r"(?<![0-9a-fA-F])[0-9a-fA-F]{64}(?![0-9a-fA-F])", doc) is None, (
+        "provenance.md contains a literal 64-hex value — approval hashes stay out of the doc"
+    )
+    disclaimer = re.search(r"NOT recorded in this[\s\S]{0,40}committed document", doc)
+    assert disclaimer and re.search(r"supplied independently", doc), (
+        "provenance.md must keep the fingerprint/bundle-hash out-of-committed-doc disclaimer"
+    )
+    # A granted status must not silently weaken the non-claims or fail-closed boundary — pin each.
+    # The first three carry their own "No", so their presence IS the negation.
+    for claim in (
+        "No hydraulic network",
+        "No customer↔pipe crosswalk",
+        "No SCADA/DMAMA",
+    ):
+        assert claim in doc, f"provenance non-claim was dropped: {claim!r}"
+    # The customer non-claim must keep its affected-customer SIMULATION disclosure (QCHECK R5:
+    # trimming it to a bare "No customer↔pipe crosswalk." must fail — a global SIMULATED elsewhere
+    # would otherwise satisfy the coarse check below).
+    cust_sim = r"No customer↔pipe crosswalk[\s\S]{0,80}deterministic\s+simulation"
+    assert re.search(cust_sim, doc), (
+        "the customer non-claim must keep its 'deterministic simulation' disclosure"
+    )
+    # "integrated operational GIS" must stay NEGATED (QCHECK MED): a contradictory positive claim
+    # ("this IS an integrated operational GIS") must fail here, not just its bare presence.
+    assert re.search(r"(?:\bnot\b|\bno\b)[\s\S]{0,40}integrated operational GIS", doc, re.I), (
+        "the 'no integrated operational GIS' non-claim must remain (negated)"
+    )
+    # …and no ADDED positive claim may coexist with the negation (QCHECK R3): "IS an integrated
+    # operational GIS" is forbidden regardless of an unrelated negated sentence elsewhere.
+    assert re.search(r"\bis\s+an?\s+integrated operational GIS", doc, re.I) is None, (
+        "provenance.md positively claims an integrated operational GIS — it must not"
+    )
+    assert "SIMULATED" in doc, "the SIMULATED labelling must remain"
+    assert "FAIL CLOSED" in doc and re.search(r"defaults to \*\*off\*\*", doc), (
+        "the default-off / fail-closed serve-time boundary must remain"
+    )
+    # Pin the fail-closed SEMANTICS, not just the digits (QCHECK R5: "503 while off … 404 while on"
+    # transposition must fail): 404 while OFF, 503 for a missing/drifted bundle while ON.
+    assert re.search(r"404\s+while\s+off", doc, re.I), "the doc must keep '404 while off'"
+    assert re.search(r"503[\s\S]{0,50}while\s+on", doc, re.I), (
+        "the doc must keep '503 … while on' (missing/drifted bundle)"
+    )
