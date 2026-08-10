@@ -2,12 +2,11 @@
  * PR-H — MapLibre lifecycle and source/layer composition (Phase 3).
  *
  * maplibre-gl is mocked: jsdom has no WebGL. What these tests own is the CONTRACT with
- * the library — one Map per mount, blank offline style (no external tiles), the GeoJSON
- * source and its two VALID line layers (specs checked, not just call counts), focus
- * fit, exact marker lng/lat order, in-place highlight updates, readiness only after
- * load+idle, pre-load errors surfacing as the explicit failed state, crash-safe
- * cleanup, and theme repaint (data-theme and OS scheme). Real rendering/zoom crispness
- * is the topic2-gis Playwright pass.
+ * the library — one Map per mount, attributed contextual raster styles with explicit
+ * offline fallback, the verified GeoJSON/context sources and valid operational layers,
+ * focus fit, exact marker lng/lat order, in-place selection/highlight/visibility updates,
+ * readiness only after load+render, fatal-core versus optional-basemap errors, crash-safe
+ * cleanup, and theme repaint. Real rendering/zoom crispness is the Playwright pass.
  */
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { act } from "react";
@@ -47,6 +46,7 @@ vi.mock("maplibre-gl", () => {
       this.layers.push(spec);
     });
     setFilter = vi.fn();
+    setLayoutProperty = vi.fn();
     setPaintProperty = vi.fn();
     fitBounds = vi.fn();
     jumpTo = vi.fn((camera: { center: [number, number]; zoom: number; bearing: number; pitch: number }) => {
@@ -139,6 +139,7 @@ interface MockMapInstance {
   addLayer: ReturnType<typeof vi.fn>;
   queryRenderedFeatures: ReturnType<typeof vi.fn>;
   setFilter: ReturnType<typeof vi.fn>;
+  setLayoutProperty: ReturnType<typeof vi.fn>;
   setPaintProperty: ReturnType<typeof vi.fn>;
   fitBounds: ReturnType<typeof vi.fn>;
   jumpTo: ReturnType<typeof vi.fn>;
@@ -260,14 +261,28 @@ afterEach(async () => {
 });
 
 describe("GisNetworkView", () => {
-  it("creates one offline map (no external style/tiles) and fits the focus bounds", async () => {
+  it("creates one contextual map with attributed raster basemaps bounded to Rayong", async () => {
     renderView();
     const map = await mountedMap();
-    const style = map.options.style as { sources: object };
-    // Offline demo: the style must carry NO external URLs — sources are empty and the
-    // GeoJSON is added from already-fetched data.
-    expect(JSON.stringify(map.options.style)).not.toMatch(/https?:\/\//);
-    expect(style.sources).toEqual({});
+    const style = map.options.style as {
+      sources: Record<string, { type: string; tiles: string[]; attribution: string }>;
+      layers: Array<{ id: string; layout?: { visibility?: string } }>;
+    };
+    expect(style.sources["basemap-street"]).toEqual(
+      expect.objectContaining({
+        type: "raster",
+        tiles: ["https://tile.openstreetmap.org/{z}/{x}/{y}.png"],
+        attribution: expect.stringContaining("OpenStreetMap"),
+      }),
+    );
+    expect(style.sources["basemap-satellite"]?.attribution).toContain("Esri");
+    expect(style.sources["basemap-terrain"]?.attribution).toContain("OpenTopoMap");
+    expect(style.layers.find(({ id }) => id === "basemap-street-layer")?.layout?.visibility).toBe(
+      "visible",
+    );
+    const attribution = screen.getByTestId("gis-basemap-attribution");
+    expect(attribution).toHaveTextContent("© OpenStreetMap contributors");
+    expect(attribution.closest('[data-testid="gis-layer-controls-scroll"]')).toBeNull();
     act(() => map.fire("load"));
     expect(map.addSource).toHaveBeenCalledWith("pipe-ry", {
       type: "geojson",
@@ -280,6 +295,31 @@ describe("GisNetworkView", () => {
       ],
       expect.objectContaining({ padding: expect.any(Number), animate: false }),
     );
+  });
+
+  it("switches basemaps in place and offline makes every raster layer hidden", async () => {
+    renderView();
+    const map = await mountedMap();
+    act(() => map.fire("load"));
+    fireEvent.click(screen.getByRole("radio", { name: /Satellite/ }));
+    await waitFor(() =>
+      expect(map.setLayoutProperty).toHaveBeenCalledWith(
+        "basemap-satellite-layer",
+        "visibility",
+        "visible",
+      ),
+    );
+    fireEvent.click(screen.getByRole("radio", { name: /Offline/ }));
+    await waitFor(() => {
+      for (const id of ["street", "satellite", "terrain"]) {
+        expect(map.setLayoutProperty).toHaveBeenCalledWith(
+          `basemap-${id}-layer`,
+          "visibility",
+          "none",
+        );
+      }
+    });
+    expect((await mocked()).Map.instances).toHaveLength(1);
   });
 
   it("fits the selected scope and reports its expected feature count visibly", async () => {
@@ -509,7 +549,7 @@ describe("GisNetworkView", () => {
     }));
   });
 
-  it("installs two VALID line layers over the one source — specs, not call counts", async () => {
+  it("installs cased PIPE RY, selected, incident, and derived extent layers in explicit order", async () => {
     renderView();
     const map = await mountedMap();
     act(() => map.fire("load"));
@@ -521,15 +561,21 @@ describe("GisNetworkView", () => {
         filter?: unknown;
         paint: Record<string, unknown>;
       }>
-    ).filter((l) => l.id === "pipe-ry-line" || l.id === "pipe-ry-highlight");
-    expect(pipeLayers).toHaveLength(2);
-    const [base, highlight] = pipeLayers;
-    for (const layer of [base, highlight]) {
+    ).filter((l) => l.source === "pipe-ry");
+    expect(pipeLayers.map(({ id }) => id)).toEqual([
+      "pipe-ry-casing",
+      "pipe-ry-line",
+      "pipe-ry-selected",
+      "pipe-ry-highlight",
+    ]);
+    for (const layer of pipeLayers) {
       expect(layer.type).toBe("line");
       expect(layer.source).toBe("pipe-ry");
       // Only paint keys real maplibre accepts for a line layer — catches `line-colour`.
       expect(
-        Object.keys(layer.paint).every((key) => ["line-color", "line-width"].includes(key)),
+        Object.keys(layer.paint).every((key) =>
+          ["line-color", "line-width", "line-dasharray"].includes(key),
+        ),
       ).toBe(true);
       // A POSITIVE width — a zero width would ingest every feature yet paint nothing, so
       // the source-loaded payload proof is not a visibility proof; this
@@ -537,11 +583,45 @@ describe("GisNetworkView", () => {
       expect(typeof layer.paint["line-width"]).toBe("number");
       expect(layer.paint["line-width"] as number).toBeGreaterThan(0);
     }
-    expect(base.id).toBe("pipe-ry-line");
-    expect(highlight.id).toBe("pipe-ry-highlight");
+    const selected = pipeLayers.find(({ id }) => id === "pipe-ry-selected");
+    const highlight = pipeLayers.find(({ id }) => id === "pipe-ry-highlight");
     // The highlight layer must start EMPTY — without this filter every pipe renders in
     // the critical style at rest, an honesty defect, not a style nit.
-    expect(highlight.filter).toEqual(["in", ["get", "pipe_id"], ["literal", []]]);
+    expect(selected?.filter).toEqual(["in", ["get", "pipe_id"], ["literal", []]]);
+    expect(selected?.paint["line-dasharray"]).toEqual(expect.any(Array));
+    expect(highlight?.filter).toEqual(["in", ["get", "pipe_id"], ["literal", []]]);
+    expect(map.layers.filter(({ source }) => source === "pipe-ry-extents").map(({ id }) => id)).toEqual([
+      "rayong-dataset-extent",
+      "map-ta-phut-dataset-extent",
+    ]);
+  });
+
+  it("updates the selected-pipe filter independently from the incident highlight", async () => {
+    const view = renderView();
+    const map = await mountedMap();
+    act(() => map.fire("load"));
+    view.rerender(
+      <GisNetworkView
+        manifest={MANIFEST}
+        network={NETWORK}
+        markerStatus="normal"
+        highlightedPipeIds={[]}
+        selectedPipeId={4926}
+        onSelectPipe={() => undefined}
+      />,
+    );
+    await waitFor(() =>
+      expect(map.setFilter).toHaveBeenCalledWith("pipe-ry-selected", [
+        "in",
+        ["get", "pipe_id"],
+        ["literal", [4926]],
+      ]),
+    );
+    expect(map.setFilter).toHaveBeenCalledWith("pipe-ry-highlight", [
+      "in",
+      ["get", "pipe_id"],
+      ["literal", []],
+    ]);
   });
 
   it("does not report ready from load or source-loaded payload proof alone", async () => {
@@ -854,6 +934,31 @@ describe("GisNetworkView", () => {
         "false",
       );
       expect(warning).toHaveBeenCalledWith("pipe-GIS map error: unknown");
+    } finally {
+      warning.mockRestore();
+    }
+  });
+
+  it("falls back offline on a selected basemap source error without revoking PIPE RY", async () => {
+    const warning = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    try {
+      renderView();
+      const map = await mountedMap();
+      act(() => map.fire("load"));
+      map.renderedFeatures = [...NETWORK.features];
+      act(() => map.fire("sourcedata", { sourceId: "pipe-ry", isSourceLoaded: true }));
+      act(() => map.fire("render"));
+      await waitFor(() =>
+        expect(screen.getByTestId("gis-network-view")).toHaveAttribute("data-map-ready", "true"),
+      );
+      act(() =>
+        map.fire("error", { sourceId: "basemap-street", error: new Error("tile unavailable") }),
+      );
+      await waitFor(() => expect(screen.getByRole("radio", { name: /Offline/ })).toBeChecked());
+      expect(screen.getByRole("status")).toHaveTextContent(/Street.*unavailable/i);
+      expect(screen.queryByTestId("gis-map-failed")).not.toBeInTheDocument();
+      expect(screen.getByTestId("gis-network-view")).toHaveAttribute("data-map-ready", "true");
+      expect(warning).toHaveBeenCalledWith("GIS basemap unavailable: Street — tile unavailable");
     } finally {
       warning.mockRestore();
     }

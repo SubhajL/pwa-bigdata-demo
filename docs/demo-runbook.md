@@ -129,7 +129,7 @@ ordered rows.
 > `พื้นที่แรงดันต่ำจำลอง` footprint + a highlighted pipe; clicking either opens ONE drawer of exactly
 > **200** (SIMULATED IMPACT, 140 / 35 / 25) with 25-row/8-page pagination, a type filter that keeps
 > the 200 headline, and a row's synthetic account detail + **12** monthly readings; `normal` clears
-> the footprint and closes the drawer. `PIPE_GIS_ENABLED` (the real Rayong basemap) stays off unless
+> the footprint and closes the drawer. `PIPE_GIS_ENABLED` (the real Rayong pipe geometry) stays off unless
 > the local bundle is built — the footprint itself does not need it. The journey is browser-proven
 > on one `/operations` DOM by `e2e/tests/scenario-transitions.spec.ts` (and, on a GIS-enabled stack,
 > `topic2-gis.spec.ts`). Provenance and privacy: `docs/data/map-ta-phut-customer-profile.md`.
@@ -147,6 +147,17 @@ source-ingested, and rendered counts plus a field-level provenance legend — pi
 status, the P-2 placement/pipe binding, and customer impact remain **SIMULATED**.
 Shapefile proximity is not hydraulic connectivity; the GIS surface does not infer network direction,
 endpoint connectivity, or customer-to-pipe relationships.
+
+The map opens on an attributed **Street** basemap and can switch in place to **Satellite**
+(Esri World Imagery), **Terrain** (OpenTopoMap), or **Offline** without recreating the
+MapLibre canvas or losing either scope camera. The layer panel independently controls
+PIPE RY, the Rayong dataset extent, the Map Ta Phut focus extent, selected pipe,
+SIMULATED incident/impact overlays, and the SIMULATED P-2 marker. The two extent layers
+come from the verified manifest bounds and are explicitly dataset envelopes, not
+administrative/service boundaries. Pumps, tanks, valves, and service zones remain
+disabled with `No authoritative Rayong dataset`; no Munbon or invented Rayong assets are
+substituted. If the active online provider fails, the UI names that failure and switches
+to Offline while retaining PIPE RY. Offline contains no packaged contextual tiles.
 
 It is OFF by default and stays off for judged runs until data-owner permission is
 recorded in `docs/data/pipe-ry-provenance.md`; the tab then shows an explicit
@@ -945,7 +956,8 @@ EVIDENCE_DIR=/absolute/path/outside/worktree make demo-e2e-cold CONFIRM_VOLUME_R
 
 `demo-gis-acceptance` is the warm, GIS-enabled browser gate. It proves wheel zoom, drag pan,
 configured zoom bounds, fit/reset, twenty repeated zoom/pan cycles, 1280×720 and 1920×1080
-resizes, focus-first loading, the 19/9,273 source-loaded GeoJSON payload-row counts, non-blank
+resizes, the attributed Street source with provider requests intercepted inside Playwright,
+focus-first loading, the 19/9,273 source-loaded GeoJSON payload-row counts, non-blank
 rendering, independent focus
 and overview cameras, and the complete P-2 drop → highlighted pipe → dashed low-pressure area →
 200 affected customers → recovery journey while zoomed and panned. The same Canvas element and

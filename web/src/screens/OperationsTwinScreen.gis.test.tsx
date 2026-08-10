@@ -33,6 +33,7 @@ vi.mock("maplibre-gl", () => {
     getSource = vi.fn(() => ({ setData: vi.fn() }));
     addLayer = vi.fn();
     setFilter = vi.fn();
+    setLayoutProperty = vi.fn();
     setPaintProperty = vi.fn();
     fitBounds = vi.fn();
     jumpTo = vi.fn((camera: { center: [number, number]; zoom: number; bearing: number; pitch: number }) => {

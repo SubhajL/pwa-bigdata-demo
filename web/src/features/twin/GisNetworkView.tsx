@@ -9,6 +9,19 @@ import type { StatusKind } from "@/components/StatusChip";
 import { GIS_CONFIG } from "./gis.config";
 import { highlightFilter, impactZoneGeoJson, resolveCssColor, scopeBounds } from "./gisAdapter";
 import { GisDeviceMarker } from "./GisDeviceMarker";
+import { GisBasemapAttribution, GisLayerControls } from "./GisLayerControls";
+import {
+  BASEMAP_CATALOG,
+  DEFAULT_LAYER_VISIBILITY,
+  basemapLayerId,
+  basemapSourceId,
+  createBasemapStyle,
+  scopeExtentGeoJson,
+  type BasemapCatalogEntry,
+  type BasemapId,
+  type LayerVisibility,
+  type OperationalLayerId,
+} from "./gisLayers";
 import type {
   GisCamera,
   GisManifest,
@@ -25,6 +38,7 @@ export interface GisNetworkViewProps {
   readonly onCameraChange?: (scope: GisScope, camera: GisCamera) => void;
   readonly markerStatus: StatusKind;
   readonly highlightedPipeIds: readonly number[];
+  readonly selectedPipeId?: number | null;
   /** Select a pipe for its REAL attribute details (a NON-highlighted line click, or the device
    *  marker — the marker ALWAYS shows details, never the drawer, so its PR-H behaviour is intact
    *  during an incident). */
@@ -41,12 +55,10 @@ export interface GisNetworkViewProps {
  * The Canvas/WebGL GIS view (PR-H, criterion 2.1): real Rayong pipe geometry rendered
  * by MapLibre from the verified bundle, fitted to the Map Ta Phut focus.
  *
- * The style is a BLANK offline canvas — no tile server, no external URL: the judge's
- * machine may have no internet, and the only geometry with recorded provenance is the
- * bundle itself. One Map instance per mount; scenario changes arrive as prop changes
- * and mutate layer state in place (never a remount, which would flash and lose the
- * camera). Paint colours resolve from the SAME CSS design tokens as the DOM, re-applied
- * when the `data-theme` override flips.
+ * Context comes from an explicitly attributed selectable raster basemap; offline mode
+ * keeps the verified PIPE RY bundle and manifest-derived extents usable without claiming
+ * a packaged contextual tile set. One Map instance per mount; scenario, catalog, and
+ * selection changes mutate layer state in place so the camera and WebGL context survive.
  */
 export function GisNetworkView({
   manifest,
@@ -56,6 +68,7 @@ export function GisNetworkView({
   onCameraChange,
   markerStatus,
   highlightedPipeIds,
+  selectedPipeId = null,
   onSelectPipe,
   impactZone = null,
   onOpenImpact,
@@ -72,9 +85,14 @@ export function GisNetworkView({
   // MapLibre's rendered-feature query. `load` and source parsing alone are insufficient:
   // both can succeed while style/paint/WebGL failures leave a blank canvas.
   const [ready, setReady] = useState(false);
-  // Any map error is fatal for this blank/offline style: there are no optional tiles,
-  // glyphs, or network resources whose failures could be safely ignored.
+  // Core PIPE RY/style/WebGL errors fail closed. A declared external basemap source is optional:
+  // its error switches visibly to offline while retaining the verified operational geometry.
   const [mapFailed, setMapFailed] = useState(false);
+  const [basemap, setBasemap] = useState<BasemapId>("street");
+  const [basemapFallbackReason, setBasemapFallbackReason] = useState<string | null>(null);
+  const [layerVisibility, setLayerVisibility] = useState<LayerVisibility>(
+    DEFAULT_LAYER_VISIBILITY,
+  );
   // Source-loaded PAYLOAD proof: once MapLibre reports the source loaded, publish the exact number
   // of GeoJSON rows handed to that source. This is deliberately not called an ingestion count:
   // `querySourceFeatures` is NOT a total-count API and, at
@@ -106,6 +124,8 @@ export function GisNetworkView({
     cameraChangeRef.current = onCameraChange;
   }, [onCameraChange]);
   const initialRef = useRef({ manifest, network, scope, initialCamera });
+  const basemapRef = useRef<BasemapId>("street");
+  const layerVisibilityRef = useRef<LayerVisibility>(DEFAULT_LAYER_VISIBILITY);
   const activeScopeRef = useRef(scope);
   const activeNetworkRef = useRef(network);
   const expectedCountRef = useRef(manifest.datasets[scope]?.feature_count ?? 0);
@@ -122,7 +142,11 @@ export function GisNetworkView({
     const initial = initialRef.current;
     const map = new maplibregl.Map({
       container,
-      style: blankOfflineStyle(),
+      style: createBasemapStyle(
+        initial.manifest,
+        basemapRef.current,
+        resolveCssColor(GIS_CONFIG.colorTokens.background),
+      ),
       maxZoom: GIS_CONFIG.maxZoom,
       attributionControl: false,
     });
@@ -139,7 +163,20 @@ export function GisNetworkView({
       setReady(false);
       setMapFailed(true);
     };
-    map.on("error", failMap);
+    map.on("error", (event: unknown) => {
+      const failedBasemap = basemapFromError(event);
+      if (failedBasemap != null) {
+        const detail = (event as { error?: Error }).error?.message ?? "unknown error";
+        if (failedBasemap.id === basemapRef.current) {
+          console.warn(`GIS basemap unavailable: ${failedBasemap.label} — ${detail}`);
+          basemapRef.current = "offline";
+          setBasemap("offline");
+          setBasemapFallbackReason(`${failedBasemap.label} tiles unavailable; showing offline context.`);
+        }
+        return;
+      }
+      failMap(event);
+    });
     map.on("load", () => {
       if (failed) return;
       const refreshMapEvidence = (): void => {
@@ -154,7 +191,7 @@ export function GisNetworkView({
             map.queryRenderedFeatures({ layers: [GIS_CONFIG.lineLayerId] }),
           );
           setRenderedFeatureCount(renderedCount);
-          setReady(parsedCount === expectedCountRef.current && renderedCount > 0);
+          if (parsedCount === expectedCountRef.current && renderedCount > 0) setReady(true);
         } catch (error) {
           failMap({ error: error instanceof Error ? error : new Error(String(error)) });
         }
@@ -169,53 +206,9 @@ export function GisNetworkView({
       });
       map.on("render", refreshMapEvidence);
       map.on("idle", refreshMapEvidence);
-      map.addSource(GIS_CONFIG.sourceId, { type: "geojson", data: initial.network });
-      const lineColor = resolveCssColor(GIS_CONFIG.colorTokens.line);
-      map.addLayer({
-        id: GIS_CONFIG.lineLayerId,
-        type: "line",
-        source: GIS_CONFIG.sourceId,
-        paint: {
-          ...(lineColor != null ? { "line-color": lineColor } : {}),
-          "line-width": GIS_CONFIG.lineWidth,
-        },
-      });
-      const highlightColor = resolveCssColor(GIS_CONFIG.colorTokens.highlight);
-      map.addLayer({
-        id: GIS_CONFIG.highlightLayerId,
-        type: "line",
-        source: GIS_CONFIG.sourceId,
-        filter: highlightFilter([]) as maplibregl.FilterSpecification,
-        paint: {
-          ...(highlightColor != null ? { "line-color": highlightColor } : {}),
-          "line-width": GIS_CONFIG.highlightWidth,
-        },
-      });
-      // The SIMULATED low-pressure footprint (PR-J): source + layers created EMPTY here so a
-      // footprint that arrives AFTER the map mounts (the judge triggers the drop while already on
-      // the GIS view) always has a source to `setData` on. Non-colour encoding: a dashed outline
-      // over a translucent fill. Colours resolve from a token (omitted when unresolvable).
-      map.addSource(GIS_CONFIG.zoneSourceId, { type: "geojson", data: impactZoneGeoJson(null) });
-      const zoneColor = resolveCssColor(GIS_CONFIG.colorTokens.zone);
-      map.addLayer({
-        id: GIS_CONFIG.zoneFillLayerId,
-        type: "fill",
-        source: GIS_CONFIG.zoneSourceId,
-        paint: {
-          ...(zoneColor != null ? { "fill-color": zoneColor } : {}),
-          "fill-opacity": GIS_CONFIG.zoneFillOpacity,
-        },
-      });
-      map.addLayer({
-        id: GIS_CONFIG.zoneLineLayerId,
-        type: "line",
-        source: GIS_CONFIG.zoneSourceId,
-        paint: {
-          ...(zoneColor != null ? { "line-color": zoneColor } : {}),
-          "line-width": GIS_CONFIG.zoneLineWidth,
-          "line-dasharray": [...GIS_CONFIG.zoneDash],
-        },
-      });
+      addExtentLayers(map, initial.manifest, layerVisibilityRef.current);
+      addPipeLayers(map, initial.network, layerVisibilityRef.current);
+      addImpactLayers(map, layerVisibilityRef.current);
       map.on("click", GIS_CONFIG.zoneFillLayerId, () => {
         openImpactRef.current?.();
       });
@@ -309,6 +302,28 @@ export function GisNetworkView({
     // torn down by re-renders; listing it satisfies exhaustive-deps without changing that.
   }, [markerEl]);
 
+  useEffect(() => {
+    basemapRef.current = basemap;
+    const map = mapRef.current;
+    if (map == null || !loaded) return;
+    for (const id of ["street", "satellite", "terrain"] as const) {
+      map.setLayoutProperty(
+        basemapLayerId(id),
+        "visibility",
+        basemap === id ? "visible" : "none",
+      );
+    }
+  }, [basemap, loaded]);
+
+  useEffect(() => {
+    layerVisibilityRef.current = layerVisibility;
+    const map = mapRef.current;
+    if (map == null || !loaded) return;
+    for (const [layerId, visible] of Object.entries(layerVisibility)) {
+      setOperationalLayerVisibility(map, layerId as OperationalLayerId, visible);
+    }
+  }, [layerVisibility, loaded]);
+
   // Scope transitions keep the same Map/WebGL context. The old camera is captured before the
   // base source changes, then the new scope restores its own camera (or uses its audited fit on
   // first visit). Live incident/status props never enter this effect, so they cannot move it.
@@ -349,6 +364,15 @@ export function GisNetworkView({
     );
   }, [highlightedPipeIds, loaded]);
 
+  useEffect(() => {
+    const map = mapRef.current;
+    if (map == null || !loaded) return;
+    map.setFilter(
+      GIS_CONFIG.selectedLayerId,
+      highlightFilter(selectedPipeId == null ? [] : [selectedPipeId]) as maplibregl.FilterSpecification,
+    );
+  }, [loaded, selectedPipeId]);
+
   // Feed the footprint into its pre-created source in place (never a remount). A null zone sets
   // an empty collection, so recovery clears the drawn footprint (PR-J R22).
   useEffect(() => {
@@ -365,6 +389,12 @@ export function GisNetworkView({
       data-testid="gis-network-view"
       data-bound-pipe={manifest.demo_binding.pipe_id}
       data-highlighted-pipes={highlightedPipeIds.join(",")}
+      data-selected-pipe={selectedPipeId ?? ""}
+      data-basemap={basemap}
+      data-visible-layers={Object.entries(layerVisibility)
+        .filter(([, visible]) => visible)
+        .map(([id]) => id)
+        .join(",")}
       data-map-ready={ready}
       data-map-scope={scope}
       data-camera-center={cameraEvidence?.center.join(",") ?? ""}
@@ -398,12 +428,36 @@ export function GisNetworkView({
         createPortal(
           // No React onClick: the details click is handled by the native listener on markerEl
           // (see the mount effect) so it can stopPropagation before maplibre's canvas listener.
-          <GisDeviceMarker
-            assetId={manifest.demo_binding.scenario_asset_id}
-            status={markerStatus}
-          />,
+          <div hidden={!layerVisibility["simulated-device"]}>
+            <GisDeviceMarker
+              assetId={manifest.demo_binding.scenario_asset_id}
+              status={markerStatus}
+            />
+          </div>,
           markerEl,
         )}
+      <div
+        data-testid="gis-layer-controls-scroll"
+        className="absolute left-2 top-2 z-10 max-h-[500px] w-[min(20rem,calc(100%-5rem))] overflow-auto shadow-popover"
+      >
+        <GisLayerControls
+          basemap={basemap}
+          onBasemapChange={(next) => {
+            basemapRef.current = next;
+            setBasemap(next);
+            setBasemapFallbackReason(null);
+          }}
+          layerVisibility={layerVisibility}
+          onLayerVisibilityChange={(layerId, visible) => {
+            setLayerVisibility((current) => ({ ...current, [layerId]: visible }));
+          }}
+          sourceFingerprint={manifest.source.fingerprint_sha256}
+          basemapFallbackReason={basemapFallbackReason}
+        />
+      </div>
+      <div className="absolute bottom-2 right-2 z-10 max-w-[calc(100%-12rem)] rounded bg-surface-container-lowest/90 px-2 py-1 shadow-sm">
+        <GisBasemapAttribution basemap={basemap} />
+      </div>
       <button
         type="button"
         aria-label={`Fit ${scope === "full" ? "Rayong overview" : "Map Ta Phut focus"}`}
@@ -424,6 +478,173 @@ export function GisNetworkView({
         {renderedFeatureCount?.toLocaleString("en-US") ?? "—"}
       </p>
     </div>
+  );
+}
+
+function addExtentLayers(
+  map: maplibregl.Map,
+  manifest: GisManifest,
+  visibility: LayerVisibility,
+): void {
+  map.addSource(GIS_CONFIG.extentSourceId, {
+    type: "geojson",
+    data: scopeExtentGeoJson(manifest),
+  });
+  const color = resolveCssColor(GIS_CONFIG.colorTokens.extent);
+  for (const entry of [
+    {
+      id: GIS_CONFIG.rayongExtentLayerId,
+      scope: "full",
+      catalogId: "rayong-extent",
+      dash: GIS_CONFIG.rayongExtentDash,
+    },
+    {
+      id: GIS_CONFIG.focusExtentLayerId,
+      scope: "map-ta-phut",
+      catalogId: "map-ta-phut-extent",
+      dash: GIS_CONFIG.focusExtentDash,
+    },
+  ] as const) {
+    map.addLayer({
+      id: entry.id,
+      type: "line",
+      source: GIS_CONFIG.extentSourceId,
+      filter: ["==", ["get", "scope"], entry.scope],
+      layout: visibilityLayout(visibility[entry.catalogId]),
+      paint: {
+        ...(color == null ? {} : { "line-color": color }),
+        "line-width": GIS_CONFIG.extentWidth,
+        "line-dasharray": [...entry.dash],
+      },
+    });
+  }
+}
+
+function addPipeLayers(
+  map: maplibregl.Map,
+  network: GisNetwork,
+  visibility: LayerVisibility,
+): void {
+  map.addSource(GIS_CONFIG.sourceId, { type: "geojson", data: network });
+  const layers = [
+    lineLayer(GIS_CONFIG.pipeCasingLayerId, GIS_CONFIG.colorTokens.casing, GIS_CONFIG.casingWidth),
+    lineLayer(GIS_CONFIG.lineLayerId, GIS_CONFIG.colorTokens.line, GIS_CONFIG.lineWidth),
+    lineLayer(
+      GIS_CONFIG.selectedLayerId,
+      GIS_CONFIG.colorTokens.selected,
+      GIS_CONFIG.selectedWidth,
+      [],
+      GIS_CONFIG.selectedDash,
+    ),
+    lineLayer(
+      GIS_CONFIG.highlightLayerId,
+      GIS_CONFIG.colorTokens.highlight,
+      GIS_CONFIG.highlightWidth,
+      [],
+    ),
+  ];
+  for (const layer of layers) {
+    const selected = layer.id === GIS_CONFIG.selectedLayerId;
+    const incident = layer.id === GIS_CONFIG.highlightLayerId;
+    const visible = selected
+      ? visibility["selected-pipe"]
+      : incident
+        ? visibility["incident-impact"]
+        : visibility["pipe-ry"];
+    map.addLayer({ ...layer, layout: visibilityLayout(visible) });
+  }
+}
+
+function lineLayer(
+  id: string,
+  colorToken: string,
+  width: number,
+  filter?: readonly number[],
+  dash?: readonly number[],
+): maplibregl.LineLayerSpecification {
+  const color = resolveCssColor(colorToken);
+  return {
+    id,
+    type: "line",
+    source: GIS_CONFIG.sourceId,
+    ...(filter == null
+      ? {}
+      : { filter: highlightFilter(filter) as maplibregl.FilterSpecification }),
+    paint: {
+      ...(color == null ? {} : { "line-color": color }),
+      "line-width": width,
+      ...(dash == null ? {} : { "line-dasharray": [...dash] }),
+    },
+  };
+}
+
+function addImpactLayers(map: maplibregl.Map, visibility: LayerVisibility): void {
+  map.addSource(GIS_CONFIG.zoneSourceId, { type: "geojson", data: impactZoneGeoJson(null) });
+  const color = resolveCssColor(GIS_CONFIG.colorTokens.zone);
+  const layout = visibilityLayout(visibility["incident-impact"]);
+  map.addLayer({
+    id: GIS_CONFIG.zoneFillLayerId,
+    type: "fill",
+    source: GIS_CONFIG.zoneSourceId,
+    layout,
+    paint: {
+      ...(color == null ? {} : { "fill-color": color }),
+      "fill-opacity": GIS_CONFIG.zoneFillOpacity,
+    },
+  });
+  map.addLayer({
+    id: GIS_CONFIG.zoneLineLayerId,
+    type: "line",
+    source: GIS_CONFIG.zoneSourceId,
+    layout,
+    paint: {
+      ...(color == null ? {} : { "line-color": color }),
+      "line-width": GIS_CONFIG.zoneLineWidth,
+      "line-dasharray": [...GIS_CONFIG.zoneDash],
+    },
+  });
+}
+
+function visibilityLayout(visible: boolean): { readonly visibility: "visible" | "none" } {
+  return { visibility: visible ? "visible" : "none" };
+}
+
+const OPERATIONAL_LAYER_TARGETS: Record<OperationalLayerId, readonly string[]> = {
+  "pipe-ry": [GIS_CONFIG.pipeCasingLayerId, GIS_CONFIG.lineLayerId],
+  "rayong-extent": [GIS_CONFIG.rayongExtentLayerId],
+  "map-ta-phut-extent": [GIS_CONFIG.focusExtentLayerId],
+  "selected-pipe": [GIS_CONFIG.selectedLayerId],
+  "incident-impact": [
+    GIS_CONFIG.highlightLayerId,
+    GIS_CONFIG.zoneFillLayerId,
+    GIS_CONFIG.zoneLineLayerId,
+  ],
+  "simulated-device": [],
+  pumps: [],
+  tanks: [],
+  valves: [],
+  "service-zones": [],
+};
+
+function setOperationalLayerVisibility(
+  map: maplibregl.Map,
+  catalogId: OperationalLayerId,
+  visible: boolean,
+): void {
+  for (const layerId of OPERATIONAL_LAYER_TARGETS[catalogId]) {
+    if (map.getLayer(layerId) != null) {
+      map.setLayoutProperty(layerId, "visibility", visible ? "visible" : "none");
+    }
+  }
+}
+
+function basemapFromError(event: unknown): BasemapCatalogEntry | null {
+  const sourceId = (event as { sourceId?: unknown }).sourceId;
+  if (typeof sourceId !== "string") return null;
+  return (
+    BASEMAP_CATALOG.find(
+      (entry) => entry.id !== "offline" && basemapSourceId(entry.id) === sourceId,
+    ) ?? null
   );
 }
 
@@ -502,24 +723,6 @@ function distinctGisFeatures(
   return ids.size;
 }
 
-/** A style with NO external URLs: an empty source set over a token-coloured canvas.
- *  An unresolvable token (non-CSS environment) omits the paint — library default. */
-function blankOfflineStyle(): maplibregl.StyleSpecification {
-  const background = resolveCssColor(GIS_CONFIG.colorTokens.background);
-  return {
-    version: 8,
-    name: "blank-offline",
-    sources: {},
-    layers: [
-      {
-        id: "background",
-        type: "background",
-        paint: background != null ? { "background-color": background } : {},
-      },
-    ],
-  };
-}
-
 /** Re-resolve the paint tokens (used after a theme flip). Layers added on `load` may
  *  not exist yet if the theme flips first — repaint only what is present. */
 function repaintFromTokens(map: maplibregl.Map | null): void {
@@ -531,6 +734,20 @@ function repaintFromTokens(map: maplibregl.Map | null): void {
   const line = resolveCssColor(GIS_CONFIG.colorTokens.line);
   if (line != null && map.getLayer(GIS_CONFIG.lineLayerId) != null) {
     map.setPaintProperty(GIS_CONFIG.lineLayerId, "line-color", line);
+  }
+  const casing = resolveCssColor(GIS_CONFIG.colorTokens.casing);
+  if (casing != null && map.getLayer(GIS_CONFIG.pipeCasingLayerId) != null) {
+    map.setPaintProperty(GIS_CONFIG.pipeCasingLayerId, "line-color", casing);
+  }
+  const extent = resolveCssColor(GIS_CONFIG.colorTokens.extent);
+  if (extent != null) {
+    for (const layerId of [GIS_CONFIG.rayongExtentLayerId, GIS_CONFIG.focusExtentLayerId]) {
+      if (map.getLayer(layerId) != null) map.setPaintProperty(layerId, "line-color", extent);
+    }
+  }
+  const selected = resolveCssColor(GIS_CONFIG.colorTokens.selected);
+  if (selected != null && map.getLayer(GIS_CONFIG.selectedLayerId) != null) {
+    map.setPaintProperty(GIS_CONFIG.selectedLayerId, "line-color", selected);
   }
   const highlight = resolveCssColor(GIS_CONFIG.colorTokens.highlight);
   if (highlight != null && map.getLayer(GIS_CONFIG.highlightLayerId) != null) {

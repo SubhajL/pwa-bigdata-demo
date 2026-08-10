@@ -739,6 +739,7 @@ function GisViewSection({
             onCameraChange={onCameraChange}
             markerStatus={markerStatus}
             highlightedPipeIds={highlighted}
+            selectedPipeId={gisPipe}
             onSelectPipe={onSelectPipe}
             impactZone={impactZone}
             onOpenImpact={onOpenImpact}
