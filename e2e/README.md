@@ -12,6 +12,9 @@ make e2e-setup                       # installs Playwright + chromium
 # every time
 make demo-e2e                        # preflight the stack, then run all 16 items (resets the sim on exit)
 EVIDENCE_DIR=/absolute/path/outside/worktree make demo-acceptance-3x
+EVIDENCE_DIR=/absolute/path/outside/worktree \
+  ITEM13_EVIDENCE_MANIFEST=/absolute/path/outside/worktree/item13-...-manifest.json \
+  make demo-rehearsal
 EVIDENCE_DIR=/absolute/path/outside/worktree make demo-e2e-cold CONFIRM_VOLUME_RESET=1
 make demo-down CONFIRM_VOLUME_RESET=1      # same guard: volume removal has ONE entry point
 # or, if the stack is already up:

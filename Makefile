@@ -6,10 +6,10 @@ COMPOSE_PROJECT_NAME ?= pwa-demo
 export COMPOSE_FILE_PATH COMPOSE_PROJECT_NAME
 COMPOSE := docker compose --file $(COMPOSE_FILE_PATH) --project-name $(COMPOSE_PROJECT_NAME)
 
-.PHONY: help demo-up demo-down demo-preflight demo-reconnect demo-scenario e2e-setup demo-e2e demo-acceptance-3x demo-rehearsal demo-e2e-cold gis-build
+.PHONY: help demo-up demo-down demo-preflight demo-reconnect demo-scenario e2e-setup demo-e2e demo-acceptance-3x demo-verify-item13-evidence demo-rehearsal demo-e2e-cold gis-build
 
 help: ## list the demo targets
-	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  %-16s %s\n", $$1, $$2}'
+	@grep -E '^[a-zA-Z0-9_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  %-16s %s\n", $$1, $$2}'
 
 demo-up: ## bring the full stack up (build if needed)
 	$(COMPOSE) up -d --build
@@ -51,7 +51,25 @@ gis-build: ## build the local pipe-GIS bundle: make gis-build GIS_SOURCE='/path/
 demo-acceptance-3x: ## Gate A1: THREE consecutive score-gate runs + exact-SHA evidence manifest (warm; volumes preserved)
 	RUNS=3 scripts/demo-acceptance.sh
 
-demo-rehearsal: ## Gate A2 judge rehearsal: drive the literal sequence + archive the 4 timings (SHA/hash-stamped)
+demo-verify-item13-evidence: ## Item 1.3: sanitize and verify literal Chrome HAR + Headers/Timing screenshots
+	@test -n "$(EVIDENCE_DIR)" || { echo "EVIDENCE_DIR is required" >&2; exit 2; }
+	@test -n "$(ITEM13_HAR)" || { echo "ITEM13_HAR is required" >&2; exit 2; }
+	@test -n "$(ITEM13_HEADERS_SCREENSHOT)" || { echo "ITEM13_HEADERS_SCREENSHOT is required" >&2; exit 2; }
+	@test -n "$(ITEM13_TIMING_SCREENSHOT)" || { echo "ITEM13_TIMING_SCREENSHOT is required" >&2; exit 2; }
+	@test -n "$(CHROME_VERSION)" || { echo "CHROME_VERSION is required" >&2; exit 2; }
+	@test -n "$(CAPTURED_AT)" || { echo "CAPTURED_AT is required" >&2; exit 2; }
+	@test -n "$(CAPTURE_TIMEZONE)" || { echo "CAPTURE_TIMEZONE is required" >&2; exit 2; }
+	@test -n "$(CANDIDATE_SHA)" || { echo "CANDIDATE_SHA is required" >&2; exit 2; }
+	@test -n "$(RUNTIME_URL)" || { echo "RUNTIME_URL is required" >&2; exit 2; }
+	python3 scripts/verify-item13-evidence.py capture \
+		--har "$(ITEM13_HAR)" --evidence-dir "$(EVIDENCE_DIR)" \
+		--headers-screenshot "$(ITEM13_HEADERS_SCREENSHOT)" \
+		--timing-screenshot "$(ITEM13_TIMING_SCREENSHOT)" \
+		--chrome-version "$(CHROME_VERSION)" --captured-at "$(CAPTURED_AT)" \
+		--timezone "$(CAPTURE_TIMEZONE)" --sha "$(CANDIDATE_SHA)" \
+		--runtime-url "$(RUNTIME_URL)" --screenshots-reviewed-redacted
+
+demo-rehearsal: ## Gate A2: exact-main + item-1.3 manifest + external v2 timing archive
 	scripts/demo-rehearsal.sh
 
 # The acceptance runner owns the confirmed reset and the gate in ONE execution. There is no

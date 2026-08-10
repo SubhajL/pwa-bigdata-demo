@@ -446,3 +446,141 @@ mode recreation from the one-shot `bad_asset` publisher, and the targeted gates 
 
 ### Rollout Notes
 - Documentation-only final remediation; runtime contract and rollback remain unchanged.
+
+## Implementation (2026-08-10 07:57:35 +0700) - Gate A2 exact-SHA evidence lifecycle
+
+### Scope and lifecycle boundary
+
+- Branch: `fix/gate-a2-exact-sha-evidence`, isolated from protected local `main`, based on
+  `fe31fec8e52b36ca49211ee8ae145c27aad9a70b`.
+- Corrected the closure order to merge first, then rebuild and capture literal Chrome DevTools
+  evidence from a clean detached worktree at the merged SHA. No runtime acceptance, rehearsal,
+  DevTools capture, or destructive cold reset was run before merge.
+- Auggie exceeded the required two-second response limit; implementation and review discovery
+  used direct inspection and exact-string search.
+
+### Tests first and implementation
+
+- Added shell-level behavioral tests for canonical remote selection, a freshly fetched
+  `origin/main`, clean source before/after, external absolute evidence paths, inherited Git
+  repository-selection poisoning, remote advance during the run, and item-1.3 binding.
+- Hardened `scripts/demo-rehearsal.sh` to refuse before preflight unless source and evidence
+  provenance are certifiable; its v2 archive now records trusted source snapshots and the
+  revalidated item-1.3 manifest filename/runtime/hash.
+- Added a Chrome HAR sanitizer/verifier and CLI with exact endpoint/method/status/payload,
+  `Server-Timing`, arithmetic-mean, secret removal, PNG, SHA-256, clean source, canonical remote,
+  and exact freshly fetched `origin/main` contracts.
+- Adversarial verifier tests first exposed six revalidation holes in manifest claims/minimal HAR
+  handling. The final suite also covers a coherently rewritten/rehashed 600 ms HAR, symlink
+  artifact escape, stale/noncanonical/dirty candidates, and poisoned Git environment variables.
+- Added per-run pipeline-test cleanup so the existing real endpoint corroboration is independent
+  of test order; the previously failing pipeline-then-predict order is green.
+
+### Independent QCHECK disposition
+
+- HIGH: revalidation did not independently enforce the 500 ms mean. Fixed and regression-tested
+  with a fully rewritten and rehashed over-budget bundle.
+- HIGH: the item-1.3 CLI did not enforce clean canonical exact-main source. Fixed with trusted Git,
+  a fresh fetch, source snapshots, and dirty/noncanonical/stale/poisoned-environment tests.
+- HIGH: rehearsal did not require or record item-1.3 evidence. Fixed by preflight revalidation and
+  hash-binding the manifest into the v2 archive.
+- MEDIUM: artifact symlinks could escape the evidence directory. Fixed with strict resolved
+  regular-file validation and a symlink regression.
+- MEDIUM: `remote_verified_after` could remain true after remote-ref drift. Fixed and covered by a
+  remote-advance-during-rehearsal regression.
+- LOW/residual: screenshots require explicit human visual review; the utility validates PNG
+  structure, dimensions, attestation, and hashes but honestly does not claim OCR/semantic proof.
+
+### Quality gates
+
+- Focused item-1.3 plus rehearsal contracts: three consecutive runs, `42 passed` each
+  (`7.33 s`, `7.77 s`, `7.52 s`).
+- Full API suite including real integration fixtures: `604 passed in 276.14 s`.
+- Ruff clean for all API app/tests and the new verifier; strict API mypy clean (25 app source
+  files); verifier mypy clean; `bash -n scripts/demo-rehearsal.sh` clean.
+- Make help exposes `demo-acceptance-3x`, `demo-verify-item13-evidence`, and the item-1.3-bound
+  `demo-rehearsal` target.
+
+## Review (2026-08-10 07:59:13 +0700) - staged working tree
+
+### Reviewed
+- Repo: `/Users/subhajlimanond/dev/worktrees/pwa-gate-a2-exact-sha-evidence.20260810`
+- Branch: `fix/gate-a2-exact-sha-evidence`
+- Scope: staged working tree against `fe31fec8e52b36ca49211ee8ae145c27aad9a70b`
+- Commands Run: staged status/name/stat/check; targeted staged diffs and direct reads; exact-string
+  wiring searches; three focused pytest runs (`42 passed` each); full API pytest (`604 passed`);
+  Ruff; strict mypy; Bash syntax; Make help. Auggie exceeded its two-second limit earlier, so the
+  required direct-inspection fallback was used.
+
+### Findings
+CRITICAL
+- None.
+
+HIGH
+- None.
+
+MEDIUM
+- `scripts/lib/item13_har_evidence.py:586-594` writes a manifest whose JSON says `result: passed`
+  before the final current-source comparison. If source changes between the captured snapshots and
+  that final check, the command correctly raises but leaves passed-looking sanitized output behind.
+  Rehearsal would reject it on revalidation, yet the failed capture directory is unnecessarily
+  ambiguous to an operator. Remove only the two newly created outputs when final verification
+  fails, and add a source-drift regression proving no manifest/HAR survives.
+
+LOW
+- None.
+
+### Open Questions / Assumptions
+- Literal screenshot semantics remain a human Chrome DevTools review boundary by design; PNG
+  structure, dimensions, redaction attestation, and hashes are machine-checked.
+- Hosted checks and the literal Chrome surface are not assumed available until inspected at their
+  correct post-PR/post-merge lifecycle stages.
+
+### Recommended Tests / Validation
+- Add and run the source-drift cleanup regression, then repeat focused pytest, Ruff, mypy, Bash
+  syntax, staged diff check, and formal finding closure before commit.
+- After PR merge, rebuild only from a clean detached worktree at the merge SHA. Do not capture or
+  run warm acceptance/rehearsal before that point.
+
+### Rollout Notes
+- The rehearsal now requires `ITEM13_EVIDENCE_MANIFEST` in the same absolute external directory as
+  its archive. This is an intentional fail-closed contract change.
+- No database migration or volume reset is involved. Cold reset remains separately authorized and
+  must not be run in this lifecycle.
+
+## Review (2026-08-10 08:00:12 +0700) - final remediation verification
+
+### Reviewed
+- Repo: `/Users/subhajlimanond/dev/worktrees/pwa-gate-a2-exact-sha-evidence.20260810`
+- Branch: `fix/gate-a2-exact-sha-evidence`
+- Scope: formal-review remediation in the working tree
+- Commands Run: targeted source/test inspection; focused pytest (`43 passed in 8.67 s`); Ruff;
+  verifier mypy; Bash syntax.
+
+### Findings
+CRITICAL
+- None.
+
+HIGH
+- None.
+
+MEDIUM
+- None. The prior source-drift residue finding is closed: failed final source/hash verification
+  removes only the newly exclusive-created sanitized HAR and manifest, while preserving raw input
+  and operator screenshots. The regression proves no `item13-*` output survives.
+
+LOW
+- None.
+
+No findings remain in the remediated candidate.
+
+### Open Questions / Assumptions
+- The post-merge literal Chrome attachment/operator step remains an external evidence dependency,
+  not a source-review waiver.
+
+### Recommended Tests / Validation
+- Restage the remediation, run the final diff check and focused gate, then commit and proceed to
+  PR/check inspection/admin merge.
+
+### Rollout Notes
+- Source-only hardening; no migration, deployment, or destructive reset.
