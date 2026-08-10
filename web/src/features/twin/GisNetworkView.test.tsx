@@ -317,6 +317,7 @@ describe("GisNetworkView", () => {
     map.zoom = 15;
     map.bearing = 4;
     map.pitch = 10;
+    expect(screen.getByTestId("gis-network-view")).toHaveAttribute("data-camera-revision", "0");
     act(() => map.fire("moveend"));
     expect(onCameraChange).toHaveBeenLastCalledWith("map-ta-phut", {
       center: [101.205, 12.715],
@@ -324,6 +325,11 @@ describe("GisNetworkView", () => {
       bearing: 4,
       pitch: 10,
     });
+    expect(screen.getByTestId("gis-network-view")).toHaveAttribute("data-camera-center", "101.205,12.715");
+    expect(screen.getByTestId("gis-network-view")).toHaveAttribute("data-camera-zoom", "15");
+    expect(screen.getByTestId("gis-network-view")).toHaveAttribute("data-camera-bearing", "4");
+    expect(screen.getByTestId("gis-network-view")).toHaveAttribute("data-camera-pitch", "10");
+    expect(screen.getByTestId("gis-network-view")).toHaveAttribute("data-camera-revision", "1");
   });
 
   it("offers an explicit reset that fits the active scope's audited bounds", async () => {
@@ -374,6 +380,135 @@ describe("GisNetworkView", () => {
     expect(screen.getByTestId("gis-network-view")).toHaveAttribute("data-map-scope", "full");
   });
 
+  it("restores each scope camera even when parent camera props have not flushed yet", async () => {
+    const fullNetwork: GisNetwork = {
+      ...NETWORK,
+      features: [
+        ...NETWORK.features,
+        { ...NETWORK.features[0], properties: { pipe_id: 9001, global_id: "full-only" } },
+      ],
+    };
+    const view = renderView();
+    const map = await mountedMap();
+    act(() => map.fire("load"));
+    map.center = [101.2, 12.7];
+    map.zoom = 14;
+    act(() => map.fire("moveend"));
+
+    view.rerender(
+      <GisNetworkView
+        manifest={MANIFEST}
+        network={fullNetwork}
+        scope="full"
+        markerStatus="normal"
+        highlightedPipeIds={[]}
+        onSelectPipe={() => undefined}
+      />,
+    );
+    await waitFor(() =>
+      expect(map.setSourceData).toContainEqual({ id: "pipe-ry", data: fullNetwork }),
+    );
+    map.center = [101.35, 12.8];
+    map.zoom = 10;
+    act(() => map.fire("moveend"));
+    map.jumpTo.mockClear();
+
+    view.rerender(
+      <GisNetworkView
+        manifest={MANIFEST}
+        network={NETWORK}
+        scope="map-ta-phut"
+        markerStatus="normal"
+        highlightedPipeIds={[]}
+        onSelectPipe={() => undefined}
+      />,
+    );
+    await waitFor(() =>
+      expect(map.jumpTo).toHaveBeenCalledWith({
+        center: [101.2, 12.7],
+        zoom: 14,
+        bearing: 0,
+        pitch: 0,
+      }),
+    );
+  });
+
+  it("attributes a late moveend to the active scope and restores both cameras", async () => {
+    const fullNetwork: GisNetwork = {
+      ...NETWORK,
+      features: [
+        ...NETWORK.features,
+        { ...NETWORK.features[0], properties: { pipe_id: 9001, global_id: "full-only" } },
+      ],
+    };
+    const onCameraChange = vi.fn();
+    const view = renderView({ onCameraChange });
+    const map = await mountedMap();
+    act(() => map.fire("load"));
+    map.center = [101.2, 12.7];
+    map.zoom = 14;
+    act(() => map.fire("moveend"));
+
+    view.rerender(
+      <GisNetworkView
+        manifest={MANIFEST}
+        network={fullNetwork}
+        scope="full"
+        markerStatus="normal"
+        highlightedPipeIds={[]}
+        onCameraChange={onCameraChange}
+        onSelectPipe={() => undefined}
+      />,
+    );
+    await waitFor(() =>
+      expect(map.setSourceData).toContainEqual({ id: "pipe-ry", data: fullNetwork }),
+    );
+    const revisionBeforeLateEvent = Number(
+      screen.getByTestId("gis-network-view").getAttribute("data-camera-revision"),
+    );
+    map.center = [101.37, 12.81];
+    map.zoom = 9;
+    act(() => map.fire("moveend"));
+    expect(onCameraChange).toHaveBeenLastCalledWith("full", {
+      center: [101.37, 12.81],
+      zoom: 9,
+      bearing: 0,
+      pitch: 0,
+    });
+    expect(Number(screen.getByTestId("gis-network-view").getAttribute("data-camera-revision"))).toBe(
+      revisionBeforeLateEvent + 1,
+    );
+
+    view.rerender(
+      <GisNetworkView
+        manifest={MANIFEST}
+        network={NETWORK}
+        scope="map-ta-phut"
+        markerStatus="normal"
+        highlightedPipeIds={[]}
+        onCameraChange={onCameraChange}
+        onSelectPipe={() => undefined}
+      />,
+    );
+    await waitFor(() => expect(map.jumpTo).toHaveBeenLastCalledWith({
+      center: [101.2, 12.7], zoom: 14, bearing: 0, pitch: 0,
+    }));
+    view.rerender(
+      <GisNetworkView
+        manifest={MANIFEST}
+        network={fullNetwork}
+        scope="full"
+        markerStatus="normal"
+        highlightedPipeIds={[]}
+        onCameraChange={onCameraChange}
+        onSelectPipe={() => undefined}
+      />,
+    );
+    await waitFor(() => expect(map.jumpTo).toHaveBeenLastCalledWith({
+      center: [101.37, 12.81], zoom: 9, bearing: 0, pitch: 0,
+    }));
+  });
+
   it("installs two VALID line layers over the one source — specs, not call counts", async () => {
     renderView();
     const map = await mountedMap();
@@ -397,7 +532,7 @@ describe("GisNetworkView", () => {
         Object.keys(layer.paint).every((key) => ["line-color", "line-width"].includes(key)),
       ).toBe(true);
       // A POSITIVE width — a zero width would ingest every feature yet paint nothing, so
-      // the source-ingestion proof (data-source-features) is not a visibility proof; this
+      // the source-loaded payload proof is not a visibility proof; this
       // is the paint guard against invisible linework (QCHECK round 1).
       expect(typeof layer.paint["line-width"]).toBe("number");
       expect(layer.paint["line-width"] as number).toBeGreaterThan(0);
@@ -409,7 +544,7 @@ describe("GisNetworkView", () => {
     expect(highlight.filter).toEqual(["in", ["get", "pipe_id"], ["literal", []]]);
   });
 
-  it("does not report ready from load or source ingestion alone", async () => {
+  it("does not report ready from load or source-loaded payload proof alone", async () => {
     renderView();
     const map = await mountedMap();
     const view = screen.getByTestId("gis-network-view");
@@ -417,7 +552,7 @@ describe("GisNetworkView", () => {
     act(() => map.fire("load"));
     act(() => map.fire("sourcedata", { sourceId: "pipe-ry", isSourceLoaded: true }));
     expect(view).toHaveAttribute("data-map-ready", "false");
-    expect(view).toHaveAttribute("data-rendered-features", "0");
+    expect(view).toHaveAttribute("data-rendered-features", "");
     expect(map.layers.some((l) => l.id === "pipe-ry-line")).toBe(true);
   });
 
@@ -427,24 +562,51 @@ describe("GisNetworkView", () => {
     const view = screen.getByTestId("gis-network-view");
     act(() => map.fire("load"));
     map.renderedFeatures = [...NETWORK.features];
+    act(() => map.fire("sourcedata", { sourceId: "pipe-ry", isSourceLoaded: true }));
     act(() => map.fire("render"));
     await waitFor(() => expect(view).toHaveAttribute("data-map-ready", "true"));
     expect(view).toHaveAttribute("data-rendered-features", "1");
     expect(map.queryRenderedFeatures).toHaveBeenCalledWith({ layers: ["pipe-ry-line"] });
   });
 
-  it("publishes the DISTINCT source feature count once the source loads", async () => {
+  it("publishes the GeoJSON payload row count once the source loads", async () => {
     renderView();
     const map = await mountedMap();
     const view = screen.getByTestId("gis-network-view");
     // Before the source loads there is no honest count to publish.
-    expect(view).toHaveAttribute("data-source-features", "");
+    expect(view).toHaveAttribute("data-source-payload-rows", "");
     act(() => map.fire("load"));
     act(() => map.fire("sourcedata", { sourceId: "pipe-ry", isSourceLoaded: true }));
-    // NETWORK carries one feature (pipe_id 4926); the count is read from the source cache.
+    // NETWORK carries one row (pipe_id 4926); this is the audited payload count, not an
+    // engine-level ingestion oracle.
     await waitFor(() =>
-      expect(view).toHaveAttribute("data-source-features", "1"),
+      expect(view).toHaveAttribute("data-source-payload-rows", "1"),
     );
+  });
+
+  it("counts every payload row when pipe_id is duplicated", async () => {
+    const duplicatedPipeIds: GisNetwork = {
+      type: "FeatureCollection",
+      features: [
+        { ...NETWORK.features[0], properties: { pipe_id: 4926, global_id: "gid-a" } },
+        { ...NETWORK.features[0], properties: { pipe_id: 4926, global_id: "gid-b" } },
+      ],
+    };
+    renderView({
+      network: duplicatedPipeIds,
+      manifest: {
+        ...MANIFEST,
+        datasets: {
+          ...MANIFEST.datasets,
+          "map-ta-phut": { ...MANIFEST.datasets["map-ta-phut"], feature_count: 2 },
+        },
+      },
+    });
+    const map = await mountedMap();
+    const view = screen.getByTestId("gis-network-view");
+    act(() => map.fire("load"));
+    act(() => map.fire("sourcedata", { sourceId: "pipe-ry", isSourceLoaded: true }));
+    await waitFor(() => expect(view).toHaveAttribute("data-source-payload-rows", "2"));
   });
 
   it("ignores sourcedata for other sources and before the source is loaded", async () => {
@@ -454,7 +616,7 @@ describe("GisNetworkView", () => {
     act(() => map.fire("load"));
     act(() => map.fire("sourcedata", { sourceId: "some-other-source", isSourceLoaded: true }));
     act(() => map.fire("sourcedata", { sourceId: "pipe-ry", isSourceLoaded: false }));
-    expect(view).toHaveAttribute("data-source-features", "");
+    expect(view).toHaveAttribute("data-source-payload-rows", "");
   });
 
   it("updates the highlight filter in place when the drop state changes", async () => {
@@ -566,6 +728,7 @@ describe("GisNetworkView", () => {
     await waitFor(() =>
       expect(map.setSourceData.some((s) => s.id === "mtp-lpz" && (s.data.features?.length ?? 0) === 1)).toBe(true),
     );
+    expect(screen.getByTestId("gis-network-view")).toHaveAttribute("data-impact-zone", "true");
   });
 
   it("T6-recovery: a null zone clears the footprint (empty features) in place", async () => {
@@ -704,6 +867,7 @@ describe("GisNetworkView", () => {
       const view = screen.getByTestId("gis-network-view");
       act(() => map.fire("load"));
       map.renderedFeatures = [...NETWORK.features];
+      act(() => map.fire("sourcedata", { sourceId: "pipe-ry", isSourceLoaded: true }));
       act(() => map.fire("render"));
       await waitFor(() => expect(view).toHaveAttribute("data-map-ready", "true"));
       act(() => map.fire("error", { error: new Error("WebGL context lost") }));
