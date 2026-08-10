@@ -409,7 +409,7 @@ async def test_status_endpoint_exposes_conservation_for_the_live_run(
         probe.state.pool = deps.pool
 
         with TestClient(probe) as client:
-            body = client.get("/api/pipeline/status").json()
+            body = client.get(f"/api/pipeline/status?mqtt_run_id={run_id}").json()
 
         assert body["state"] == "connected"
         assert body["granted_qos"] == 1
@@ -422,6 +422,7 @@ async def test_status_endpoint_exposes_conservation_for_the_live_run(
         # live indicator sees the same rows a query would return.
         assert body["conservation"]["holds"] is True
         assert body["conservation"]["ledger"] >= 2
+        assert body["mqtt_run"] == {"run_id": run_id, "telemetry": 1}
 
         # This run's own split is still exactly one accepted and one rejected.
         assert conservation_counts(deps.pool, run_id) == {

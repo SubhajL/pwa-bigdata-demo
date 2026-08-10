@@ -857,3 +857,107 @@ No findings remain in the reviewed documentation/test candidate.
 ### Rollout Notes
 - Documentation and a static regression test only; no runtime deployment, migration, reset, or
   compatibility change. Exact-SHA external evidence must be recaptured after the final merge SHA.
+
+## Implementation (2026-08-10 12:51:49 +0700) - one-command POC readiness
+
+### Goal and scope
+- Branch: `feat/demo-poc-ready`, isolated worktree based on
+  `origin/main == 04a08c1724e8ddd8a7826b5191399103236635aa`.
+- Combined runbook Step 0 and former Step 0b into one operator command: `make demo-poc`.
+- The command is warm and non-destructive. It runs full preflight, resets the director to an exact
+  normal P-2 run, restarts the normal simulator under a fresh traceable run ID, and prints POC URLs
+  only after that exact source-`MQTT` run has committed telemetry and P-2 is observably normal.
+
+### Discovery and TDD
+- Auggie could not be bounded through an available interface; fallback used targeted inspection of
+  the Makefile, runbook, preflight/scenario scripts, pipeline status/DB paths, simulator RUN_ID
+  wiring, scenario transition E2E, and adjacent shell/harness tests.
+- Primary RED contract:
+  `/Users/subhajlimanond/dev/pwa-bigdata-demo/api/.venv/bin/pytest -q api/tests/test_demo_poc_script.py -k combined_poc_command`
+  failed because `scripts/demo-poc.sh` did not exist.
+- First GREEN provided the Make target, wrapper, merged Step 0 documentation, strict normal reset,
+  normal-health wait, and fail-closed tests.
+- Independent QCHECK then exposed three accepted RED refinements rather than waivers:
+  1. DB-wide telemetry growth could be unrelated to MQTT;
+  2. the reported active director run could differ from the normal reset response;
+  3. independent received/commit growth could be two different deliveries across a queued message.
+- The final contract assigns the restarted simulator a fresh `poc-ready-*` RUN_ID and queries
+  `GET /api/pipeline/status?mqtt_run_id=<exact-run>`. The DB count is constrained by both
+  `source='MQTT'` and that run ID. Older queued deliveries and DEMO/BACKFILL writes cannot satisfy
+  readiness. Director GET status must equal the validated normal POST run ID exactly.
+
+### Files changed and why
+- `Makefile`: registers `demo-poc` as the one-command operator entry point.
+- `scripts/demo-poc.sh`: fail-closed orchestration, exact run correlation, safe diagnostics, URLs.
+- `scripts/demo-scenario.sh`: optional strict director response validation and pinned simulator ID.
+- `api/app/db.py`: source-and-run-scoped MQTT telemetry count.
+- `api/app/routes/pipeline.py`: optional `mqtt_run_id` readiness probe on the existing status route.
+- `api/tests/test_demo_poc_script.py`: shell behavior, hostile false-positive, strict-response tests.
+- `api/tests/test_pipeline_e2e.py`: live route-to-MQTT-to-Timescale scoped-count assertion.
+- `docs/demo-runbook.md`: Step 0/0b combined around the literal `make demo-poc` command.
+
+### Wiring verification
+| Component | Non-test call site | Registration/config load | Schema/contract match |
+|---|---|---|---|
+| `demo-poc` target | operator invokes `make demo-poc` | `Makefile` executes `scripts/demo-poc.sh` | runbook Step 0 names the exact target and terminal predicate |
+| POC wrapper | delegates preflight and strict `demo-scenario.sh normal` | inherits canonical Compose/API/WEB settings from the existing scripts | requires exact director run, normal health, connected pipeline, scoped MQTT commit |
+| pinned simulator run | `demo-scenario.sh` passes `RUN_ID` into Compose simulator | `infra/docker-compose.yml` forwards `RUN_ID`; `SimSettings` honors nonblank IDs | telemetry envelopes persist the same run ID through MQTT ingestion |
+| scoped MQTT probe | `/api/pipeline/status?mqtt_run_id=...` | existing pipeline router remains registered in FastAPI | SQL filters `telemetry.source='MQTT' AND run_id=%s` |
+
+### Runtime and final gates
+- Literal live command passed after final hardening:
+  `COMPOSE_PROGRESS=plain make demo-poc` -> preflight `✓ DEMO READY`, director
+  `demo-normal-c5a166fc`, fresh simulator `poc-ready-20260810T054607Z-89894`, exactly scoped
+  committed telemetry `7`, then `✓ POC READY` and all operator URLs.
+- Full API: `618 passed in 301.98s`; Ruff clean; mypy clean (`66 source files`).
+- Final affected shell contract: `12 passed` three consecutive runs.
+- Live scoped pipeline integration: `1 passed, 6 deselected`; adjacent evidence/acceptance slice
+  previously passed `53` tests; Bash syntax and `git diff --check` passed.
+- `shellcheck` was unavailable; Bash syntax plus behavioral subprocess tests cover the changed shell.
+- Independent QCHECK final re-review: no remaining findings.
+
+### Behavior and risk notes
+- `POC READY` is not a cold-start claim and never removes volumes. True cold still requires the
+  separate explicit `CONFIRM_VOLUME_RESET=1` authorization.
+- No scored fault is triggered automatically; the operator starts the arc on `/operations`.
+- The new optional status query is read-only and backward compatible; callers omitting
+  `mqtt_run_id` receive the existing status shape. No schema migration is required.
+- Running preflight rebuilds/recreates the Compose services by existing design. Final external
+  acceptance evidence must still be captured at the later merged SHA; this runtime rehearsal is
+  implementation verification, not Gate A2 certification.
+
+## Formal g-check (2026-08-10 12:54:26 +0700) - one-command POC readiness
+
+### Review scope and evidence
+- Reviewed the complete staged candidate against `origin/main`, including the Make target, shell
+  orchestration, strict director reset, API/DB readiness probe, integration contract, operator
+  documentation, and all new regression tests.
+- Reconciled the implementation with the live `make demo-poc` result, three consecutive affected
+  test passes, the full 618-test API suite, scoped live pipeline integration, Ruff, mypy, Bash
+  syntax, and staged diff hygiene.
+- The independent QCHECK findings were resolved in code and tests: readiness is correlated to the
+  exact director response and a newly assigned MQTT producer run whose source-`MQTT` telemetry is
+  committed in the database.
+
+### Findings
+CRITICAL
+- None.
+
+HIGH
+- None.
+
+MEDIUM
+- None.
+
+LOW
+- None.
+
+### Residual boundaries
+- `make demo-poc` is intentionally a warm, non-destructive readiness command. It does not replace
+  the explicitly authorized cold volume-reset procedure.
+- Its live pass proves the combined POC entry point, not Gate A2 certification. Literal browser
+  evidence, same-SHA external acceptance/rehearsal, hostile second-operator execution, and the
+  authenticated bilingual TOR signoff remain separately governed evidence obligations.
+
+### Disposition
+- PASS. No review findings block commit or normal PR lifecycle.

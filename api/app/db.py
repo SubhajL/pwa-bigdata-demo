@@ -50,6 +50,10 @@ SELECT (SELECT count(*) FROM ingress_ledger),
        (SELECT count(*) FROM dead_letter)
 """
 
+MQTT_RUN_TELEMETRY_QUERY = """
+SELECT count(*) FROM telemetry WHERE source = 'MQTT' AND run_id = %s
+"""
+
 RANGE_QUERY = """
 SELECT message_id, run_id, ts, asset_id, signal, value
 FROM telemetry
@@ -293,6 +297,14 @@ def conservation_totals(pool: ConnectionPool) -> dict[str, int]:
         cur.execute(TOTALS_QUERY)
         row = cur.fetchone() or (0, 0, 0)
     return {"ledger": int(row[0]), "telemetry": int(row[1]), "dead_letter": int(row[2])}
+
+
+def mqtt_run_telemetry_count(pool: ConnectionPool, run_id: str) -> int:
+    """Committed MQTT telemetry for one producer run, excluding DEMO/BACKFILL rows."""
+    with pool.connection() as conn, conn.cursor() as cur:
+        cur.execute(MQTT_RUN_TELEMETRY_QUERY, (run_id,))
+        row = cur.fetchone() or (0,)
+    return int(row[0])
 
 
 def conservation_counts(pool: ConnectionPool, run_id: str) -> dict[str, int]:
