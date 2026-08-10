@@ -121,6 +121,13 @@ async def _shutdown(deps: IngestDeps, task: asyncio.Task[None], client: mqtt.Cli
         await task
     except asyncio.CancelledError:
         pass
+    # The Timescale fixture is session-scoped. Leave each live-pipeline test's rows behind and a
+    # later scoring test incorporates fresh P-2 pressure into its deterministic BACKFILL window,
+    # changing the worklist rank solely because of file order. Purge the complete atomic
+    # disposition for this unique run after every assertion, preserving ledger conservation.
+    with deps.pool.connection() as conn, conn.cursor() as cur:
+        for table in ("telemetry", "dead_letter", "ingress_ledger"):
+            cur.execute(f"DELETE FROM {table} WHERE run_id = %s", (deps.run_id,))
     deps.pool.close()
 
 

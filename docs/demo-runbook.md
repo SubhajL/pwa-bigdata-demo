@@ -71,7 +71,7 @@ This retires the cold-start timing constraint below: on a warm stack, press
 |---|---|---|---|---|
 | 1.1 (5) | (always on) | `/pipeline` → connection pill + throughput KPI | pill **CONNECTED**, msg/s > 0 and rising | — |
 | 1.2 (5) | `make demo-reconnect` (restarts broker) | terminal + `/pipeline` connection pill | script prints **reconnected AND committed ingest resumed … ≤ 30s** (typically ~1–2s); pill drops then returns CONNECTED | auto |
-| 1.3 (5) | open DevTools → **Network**, filter `latest`, reload `/pipeline` | the `/api/telemetry/P-2/latest` row → **Timing** + `Server-Timing: db;dur=…`; on-screen Response-Time table | round-trip **< 500 ms**; **all three** endpoint rows complete 5/5 calls, zero failures, means ≤ 500 ms, each marked *under budget* | — |
+| 1.3 (5) | open Google Chrome DevTools → **Network**, filter `latest`, reload `/pipeline`; follow `docs/item-1.3-devtools-evidence.md` | exact `/api/telemetry/P-2/latest` rows → **Headers** + **Timing** + `Server-Timing: db;dur=…`; sanitized HAR and two readable screenshots | at least five HTTP 200 GETs; arithmetic mean **≤ 500 ms**; required response fields; post-redaction hashes pass | — |
 | 1.4 (10) | — | `scripts/show-hypertable.sql` (below) + `/pipeline` retrieval panel; `make demo-preflight` prints the catalog line | hypertable confirmed from the TimescaleDB catalog; 15-min range returns ordered rows | — |
 | 1.5 (10) | Note the rising committed-row KPI, then run `make demo-scenario MODE=bad_asset` once | `/pipeline` → committed rows, DLQ table, Run ID, conservation | terminal prints the one-shot run/message IDs; **DLQ total grows by exactly 1** and that Run ID/unknown-ID row appears without refresh; committed valid rows keep rising before and after because the normal publisher was never recreated | none |
 
@@ -172,13 +172,22 @@ Green = every scored behaviour is demonstrable. Spec ids map 1:1 to the rows abo
 (`e2e/tests/topic{1,2,3}-*.spec.ts`); the demo-director transition arc of §0b is verified by
 `e2e/tests/scenario-transitions.spec.ts`. See `e2e/README.md`.
 
-## Gate A1 acceptance (exact-SHA evidence, PR-F)
+## Gate A1 acceptance and Gate A2 exact-SHA closure
+
+Source changes must be reviewed and merged before final evidence is captured. A PR merge creates a
+new SHA, so pre-merge DevTools, acceptance, or rehearsal output cannot certify the merged commit.
+Use the nine-stage closure order in `docs/item-1.3-devtools-evidence.md`: merge and land first;
+then rebuild a detached merged-SHA runtime, capture literal Chrome evidence, and run both warm
+gates into the same absolute external directory.
 
 ```bash
 git fetch --prune origin
 git status --porcelain                         # must print nothing
 test "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)"
 EVIDENCE_DIR=/absolute/path/outside/worktree make demo-acceptance-3x
+EVIDENCE_DIR=/absolute/path/outside/worktree \
+  ITEM13_EVIDENCE_MANIFEST=/absolute/path/outside/worktree/item13-...-manifest.json \
+  make demo-rehearsal
 # Separate destructive authorization only:
 EVIDENCE_DIR=/absolute/path/outside/worktree make demo-e2e-cold CONFIRM_VOLUME_RESET=1
 ```
@@ -190,6 +199,13 @@ inherited Git repository-selection variables, pins the score gate to `/usr/bin/m
 a non-candidate Compose file, a project other than `pwa-demo`, or non-canonical API/web endpoints.
 The external directory is intentional: creating evidence inside the candidate would dirty the
 source whose identity the run is meant to prove.
+
+`demo-rehearsal` independently allowlists the canonical origin, fetches `origin/main` before
+preflight, requires clean `HEAD == origin/main`, and repeats those checks afterward. It refuses a
+missing, relative, in-worktree, or symlink-aliased `EVIDENCE_DIR`. Its `demo-rehearsal/v2` archive
+contains trusted source-before/source-after snapshots plus the revalidated item-1.3 manifest
+filename, runtime URL, and SHA-256. It becomes `invalid` if source or remote truth changes during
+the browser sequence.
 
 The `demo-acceptance/v2` manifest binds `source_before` and `source_after` (SHA,
 `origin/main`, verified origin URL, and cleanliness), the trusted Git executable and
