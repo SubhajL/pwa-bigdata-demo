@@ -27,6 +27,7 @@ vi.mock("maplibre-gl", () => {
     static instances: MockMap[] = [];
     options: Record<string, unknown>;
     loadHandlers: Handler[] = [];
+    handlers = new Map<string, Handler[]>();
     layerClicks: Array<{ layer: string; handler: Handler }> = [];
     addSource = vi.fn();
     getSource = vi.fn(() => ({ setData: vi.fn() }));
@@ -34,6 +35,20 @@ vi.mock("maplibre-gl", () => {
     setFilter = vi.fn();
     setPaintProperty = vi.fn();
     fitBounds = vi.fn();
+    jumpTo = vi.fn((camera: { center: [number, number]; zoom: number; bearing: number; pitch: number }) => {
+      this.center = camera.center;
+      this.zoom = camera.zoom;
+      this.bearing = camera.bearing;
+      this.pitch = camera.pitch;
+    });
+    center: [number, number] = [101.195, 12.7];
+    zoom = 12;
+    bearing = 0;
+    pitch = 0;
+    getCenter = vi.fn(() => ({ lng: this.center[0], lat: this.center[1] }));
+    getZoom = vi.fn(() => this.zoom);
+    getBearing = vi.fn(() => this.bearing);
+    getPitch = vi.fn(() => this.pitch);
     remove = vi.fn();
     getCanvas = vi.fn(() => ({ style: {} }));
     getLayer = vi.fn(() => undefined);
@@ -45,8 +60,15 @@ vi.mock("maplibre-gl", () => {
     }
     on(event: string, layerOrHandler: string | Handler, handler?: Handler): this {
       if (event === "load" && typeof layerOrHandler === "function") this.loadHandlers.push(layerOrHandler);
-      else if (typeof layerOrHandler === "string" && handler) this.layerClicks.push({ layer: layerOrHandler, handler });
+      else if (typeof layerOrHandler === "function") {
+        const handlers = this.handlers.get(event) ?? [];
+        handlers.push(layerOrHandler);
+        this.handlers.set(event, handlers);
+      } else if (typeof layerOrHandler === "string" && handler) this.layerClicks.push({ layer: layerOrHandler, handler });
       return this;
+    }
+    fire(event: string, payload: unknown = {}): void {
+      this.handlers.get(event)?.forEach((handler) => handler(payload));
     }
     fireLayerClick(layer: string, event: unknown): void {
       this.layerClicks.filter((c) => c.layer === layer).forEach((c) => c.handler(event));
@@ -135,14 +157,14 @@ const MANIFEST: GisManifest = {
     dataset: "PIPE RY (Rayong pipe GIS)",
     crs: "EPSG:32647",
     output_crs: "EPSG:4326",
-    feature_count: 19,
+    feature_count: 9273,
     fingerprint_sha256: "ab".repeat(32),
     files: { "PIPE RY.shp": { sha256: "ab", bytes: 10 } },
   },
   datasets: {
     "map-ta-phut": {
       file: "map_ta_phut.geojson",
-      feature_count: 1,
+      feature_count: 19,
       bounds_wgs84: [101.18, 12.67, 101.21, 12.72],
       length_m: 11023.95,
       sha256: "cd",
@@ -150,7 +172,7 @@ const MANIFEST: GisManifest = {
     },
     full: {
       file: "network.geojson",
-      feature_count: 1,
+      feature_count: 9273,
       bounds_wgs84: [101.17, 12.59, 101.42, 12.85],
       length_m: 1894203.85,
       sha256: "ef",
@@ -216,6 +238,8 @@ function stubFetch(
   gis: {
     manifestStatus?: number;
     networkStatus?: number;
+    fullNetworkStatus?: number;
+    fullGate?: Promise<void>;
     /** Fail only the FIRST GIS attempt with the given status; later attempts succeed. */
     failOnlyFirst?: boolean;
     /** GIS responses wait on this promise — for late-arrival supersession tests. */
@@ -223,10 +247,12 @@ function stubFetch(
     /** Return the enriched 200-account impact (+ impact-zone) — for the PR-J drawer bridge. */
     enrichedImpact?: boolean;
   } = {},
-): void {
+): string[] {
   let gisAttempts = 0;
+  const requests: string[] = [];
   vi.stubGlobal("fetch", async (input: RequestInfo | URL): Promise<Response> => {
     const url = String(input);
+    requests.push(url);
     const json = (body: unknown, status = 200): Promise<Response> =>
       Promise.resolve(
         new Response(JSON.stringify(body), {
@@ -243,7 +269,9 @@ function stubFetch(
     }
     if (url.includes("/api/twin/gis/network")) {
       if (gis.gate) await gis.gate;
-      const status = gis.failOnlyFirst === true && gisAttempts > 1 ? 200 : (gis.networkStatus ?? gis.manifestStatus ?? 200);
+      if (url.includes("scope=full") && gis.fullGate) await gis.fullGate;
+      const scopedStatus = url.includes("scope=full") ? gis.fullNetworkStatus : undefined;
+      const status = gis.failOnlyFirst === true && gisAttempts > 1 ? 200 : (scopedStatus ?? gis.networkStatus ?? gis.manifestStatus ?? 200);
       if (status !== 200) return json({ detail: "unavailable" }, status);
       return json(NETWORK);
     }
@@ -279,6 +307,7 @@ function stubFetch(
     }
     return json({});
   });
+  return requests;
 }
 
 async function openGisView(): Promise<void> {
@@ -338,6 +367,175 @@ describe("OperationsTwinScreen GIS view", () => {
     expect(screen.getByTestId("energy-official-reference")).toHaveTextContent("0.54");
     // Entering the GIS view selects the bound pump so SEC (2.3) rides the same state.
     await waitFor(() => expect(screen.getByTestId("energy-sec-live")).toHaveTextContent("0.253"));
+  });
+
+  it("loads the 19-pipe focus first and lazy-loads the 9,273-pipe overview only on demand", async () => {
+    const requests = stubFetch();
+    await openGisView();
+    await waitFor(() => expect(screen.getByTestId("gis-network-view")).toBeInTheDocument());
+
+    expect(requests.filter((url) => url.includes("/api/twin/gis/network"))).toEqual([
+      expect.stringContaining("scope=map-ta-phut"),
+    ]);
+    expect(screen.getByRole("button", { name: /Map Ta Phut focus · 19 pipes/ })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(screen.getByText(/shapefile proximity does not establish hydraulic connectivity/i)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /Rayong overview · 9,273 pipes/ }));
+    await waitFor(() =>
+      expect(requests.filter((url) => url.includes("/api/twin/gis/network"))).toEqual([
+        expect.stringContaining("scope=map-ta-phut"),
+        expect.stringContaining("scope=full"),
+      ]),
+    );
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: /Rayong overview · 9,273 pipes/ })).toHaveAttribute(
+        "aria-pressed",
+        "true",
+      ),
+    );
+    fireEvent.click(screen.getByRole("button", { name: /Map Ta Phut focus · 19 pipes/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Rayong overview · 9,273 pipes/ }));
+    expect(requests.filter((url) => url.includes("/api/twin/gis/network"))).toHaveLength(2);
+  });
+
+  it("keeps the valid focus map visible when the lazy overview request fails", async () => {
+    stubFetch({ fullNetworkStatus: 503 });
+    await openGisView();
+    await waitFor(() => expect(screen.getByTestId("gis-network-view")).toBeInTheDocument());
+    fireEvent.click(screen.getByRole("button", { name: /Rayong overview · 9,273 pipes/ }));
+    await waitFor(() => expect(screen.getByText(/ยังคงแสดง Map Ta Phut focus/)).toBeInTheDocument());
+    expect(screen.getByRole("button", { name: /Map Ta Phut focus · 19 pipes/ })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(screen.getByTestId("gis-network-view")).toHaveAttribute(
+      "data-map-scope",
+      "map-ta-phut",
+    );
+  });
+
+  it("keeps selected focus-pipe details when the optional overview request fails", async () => {
+    stubFetch({ fullNetworkStatus: 503 });
+    await openGisView();
+    await waitFor(() => expect(screen.getByTestId("gis-network-view")).toBeInTheDocument());
+    fireEvent.click(screen.getByTestId("gis-device-marker"));
+    await waitFor(() => expect(screen.getByTestId("gis-pipe-details")).toHaveTextContent("4926"));
+    fireEvent.click(screen.getByRole("button", { name: /Rayong overview · 9,273 pipes/ }));
+    await waitFor(() => expect(screen.getByText(/ยังคงแสดง Map Ta Phut focus/)).toBeInTheDocument());
+    expect(screen.getByTestId("gis-pipe-details")).toHaveTextContent("4926");
+  });
+
+  it("lets the operator cancel a stalled overview request without a late scope change", async () => {
+    let releaseFull: () => void = () => undefined;
+    const fullGate = new Promise<void>((resolve) => {
+      releaseFull = resolve;
+    });
+    stubFetch({ fullGate });
+    await openGisView();
+    await waitFor(() => expect(screen.getByTestId("gis-network-view")).toBeInTheDocument());
+    const overview = screen.getByRole("button", { name: /Rayong overview · 9,273 pipes/ });
+    fireEvent.click(overview);
+    await waitFor(() => expect(overview).toHaveAttribute("aria-busy", "true"));
+    fireEvent.click(screen.getByRole("button", { name: /Map Ta Phut focus · 19 pipes/ }));
+    await waitFor(() => expect(overview).toHaveAttribute("aria-busy", "false"));
+    releaseFull();
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(screen.getByRole("button", { name: /Map Ta Phut focus · 19 pipes/ })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+  });
+
+  it("does not save an uninitialized camera when GIS is left before map load", async () => {
+    stubFetch();
+    await openGisView();
+    await waitFor(() => expect(screen.getByTestId("gis-network-view")).toBeInTheDocument());
+    const lib = (await import("maplibre-gl")) as unknown as {
+      Map: {
+        instances: Array<{
+          loadHandlers: Array<() => void>;
+          fitBounds: ReturnType<typeof vi.fn>;
+          jumpTo: ReturnType<typeof vi.fn>;
+        }>;
+      };
+    };
+    const mapCount = lib.Map.instances.length;
+    fireEvent.click(screen.getByRole("tab", { name: /แผนผังกระบวนการ/ }));
+    fireEvent.click(screen.getByRole("tab", { name: /แผนที่ GIS มาบตาพุด/ }));
+    await waitFor(() => expect(lib.Map.instances).toHaveLength(mapCount + 1));
+    const reentered = lib.Map.instances[mapCount];
+    act(() => reentered.loadHandlers.forEach((handler) => handler()));
+    expect(reentered.fitBounds).toHaveBeenCalled();
+    expect(reentered.jumpTo).not.toHaveBeenCalled();
+  });
+
+  it("restores each scope's camera independently when the operator switches scopes", async () => {
+    stubFetch();
+    await openGisView();
+    await waitFor(() => expect(screen.getByTestId("gis-network-view")).toBeInTheDocument());
+    const lib = (await import("maplibre-gl")) as unknown as {
+      Map: {
+        instances: Array<{
+          loadHandlers: Array<() => void>;
+          center: [number, number];
+          zoom: number;
+          fire: (event: string) => void;
+          jumpTo: ReturnType<typeof vi.fn>;
+        }>;
+      };
+    };
+    const mapCount = lib.Map.instances.length;
+    const focus = lib.Map.instances[mapCount - 1];
+    act(() => focus.loadHandlers.forEach((handler) => handler()));
+    focus.center = [101.204, 12.714];
+    focus.zoom = 15;
+    act(() => focus.fire("moveend"));
+
+    fireEvent.click(screen.getByRole("button", { name: /Rayong overview · 9,273 pipes/ }));
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: /Rayong overview · 9,273 pipes/ })).toHaveAttribute(
+        "aria-pressed",
+        "true",
+      ),
+    );
+    expect(lib.Map.instances).toHaveLength(mapCount);
+    focus.center = [101.3, 12.75];
+    focus.zoom = 10;
+    act(() => focus.fire("moveend"));
+
+    fireEvent.click(screen.getByRole("button", { name: /Map Ta Phut focus · 19 pipes/ }));
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: /Map Ta Phut focus · 19 pipes/ })).toHaveAttribute(
+        "aria-pressed",
+        "true",
+      ),
+    );
+    expect(lib.Map.instances).toHaveLength(mapCount);
+    expect(focus.jumpTo).toHaveBeenCalledWith(
+      expect.objectContaining({ center: [101.204, 12.714], zoom: 15 }),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /Rayong overview · 9,273 pipes/ }));
+    await waitFor(() =>
+      expect(focus.jumpTo).toHaveBeenCalledWith(
+        expect.objectContaining({ center: [101.3, 12.75], zoom: 10 }),
+      ),
+    );
+    fireEvent.click(screen.getByRole("button", { name: /Map Ta Phut focus · 19 pipes/ }));
+
+    fireEvent.click(screen.getByRole("tab", { name: /แผนผังกระบวนการ/ }));
+    fireEvent.click(screen.getByRole("tab", { name: /แผนที่ GIS มาบตาพุด/ }));
+    await waitFor(() => expect(lib.Map.instances).toHaveLength(mapCount + 1));
+    const restoredAfterViewSwitch = lib.Map.instances[mapCount];
+    act(() => restoredAfterViewSwitch.loadHandlers.forEach((handler) => handler()));
+    expect(restoredAfterViewSwitch.jumpTo).toHaveBeenCalledWith(
+      expect.objectContaining({ center: [101.204, 12.714], zoom: 15 }),
+    );
   });
 
   it("shows the pipe-details prompt and wires marker click → bound pipe's REAL attributes", async () => {

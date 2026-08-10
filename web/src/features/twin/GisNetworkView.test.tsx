@@ -49,6 +49,20 @@ vi.mock("maplibre-gl", () => {
     setFilter = vi.fn();
     setPaintProperty = vi.fn();
     fitBounds = vi.fn();
+    jumpTo = vi.fn((camera: { center: [number, number]; zoom: number; bearing: number; pitch: number }) => {
+      this.center = camera.center;
+      this.zoom = camera.zoom;
+      this.bearing = camera.bearing;
+      this.pitch = camera.pitch;
+    });
+    center: [number, number] = [101.195, 12.7];
+    zoom = 12;
+    bearing = 0;
+    pitch = 0;
+    getCenter = vi.fn(() => ({ lng: this.center[0], lat: this.center[1] }));
+    getZoom = vi.fn(() => this.zoom);
+    getBearing = vi.fn(() => this.bearing);
+    getPitch = vi.fn(() => this.pitch);
     remove = vi.fn(() => {
       if (this.removeThrows) throw new TypeError("painter is undefined");
     });
@@ -127,6 +141,11 @@ interface MockMapInstance {
   setFilter: ReturnType<typeof vi.fn>;
   setPaintProperty: ReturnType<typeof vi.fn>;
   fitBounds: ReturnType<typeof vi.fn>;
+  jumpTo: ReturnType<typeof vi.fn>;
+  center: [number, number];
+  zoom: number;
+  bearing: number;
+  pitch: number;
   remove: ReturnType<typeof vi.fn>;
   layerClicks: Array<{ layer: string; handler: (event: unknown) => void }>;
   fire: (event: string, payload?: unknown) => void;
@@ -263,6 +282,98 @@ describe("GisNetworkView", () => {
     );
   });
 
+  it("fits the selected scope and reports its expected feature count visibly", async () => {
+    renderView({ scope: "full" });
+    const map = await mountedMap();
+    act(() => map.fire("load"));
+    expect(map.fitBounds).toHaveBeenCalledWith(
+      [
+        [101.1753136, 12.5924355],
+        [101.4166367, 12.8442413],
+      ],
+      expect.objectContaining({ animate: false }),
+    );
+    expect(screen.getByTestId("gis-feature-status")).toHaveTextContent("9,273");
+  });
+
+  it("restores a saved camera instead of fitting, then snapshots camera movement", async () => {
+    const onCameraChange = vi.fn();
+    renderView({
+      scope: "map-ta-phut",
+      initialCamera: { center: [101.2, 12.71], zoom: 14, bearing: 7, pitch: 20 },
+      onCameraChange,
+    });
+    const map = await mountedMap();
+    act(() => map.fire("load"));
+    expect(map.jumpTo).toHaveBeenCalledWith({
+      center: [101.2, 12.71],
+      zoom: 14,
+      bearing: 7,
+      pitch: 20,
+    });
+    expect(map.fitBounds).not.toHaveBeenCalled();
+
+    map.center = [101.205, 12.715];
+    map.zoom = 15;
+    map.bearing = 4;
+    map.pitch = 10;
+    act(() => map.fire("moveend"));
+    expect(onCameraChange).toHaveBeenLastCalledWith("map-ta-phut", {
+      center: [101.205, 12.715],
+      zoom: 15,
+      bearing: 4,
+      pitch: 10,
+    });
+  });
+
+  it("offers an explicit reset that fits the active scope's audited bounds", async () => {
+    renderView({ scope: "full" });
+    const map = await mountedMap();
+    act(() => map.fire("load"));
+    map.fitBounds.mockClear();
+    fireEvent.click(screen.getByRole("button", { name: /fit Rayong overview/i }));
+    expect(map.fitBounds).toHaveBeenCalledWith(
+      [
+        [101.1753136, 12.5924355],
+        [101.4166367, 12.8442413],
+      ],
+      expect.objectContaining({ animate: false }),
+    );
+  });
+
+  it("changes scope by replacing the base source in place, without recreating the map", async () => {
+    const fullNetwork: GisNetwork = {
+      ...NETWORK,
+      features: [
+        ...NETWORK.features,
+        {
+          type: "Feature",
+          properties: { pipe_id: 9001 },
+          geometry: { type: "LineString", coordinates: [[101.3, 12.75], [101.31, 12.76]] },
+        },
+      ],
+    };
+    const view = renderView();
+    const map = await mountedMap();
+    act(() => map.fire("load"));
+    view.rerender(
+      <GisNetworkView
+        manifest={MANIFEST}
+        network={fullNetwork}
+        scope="full"
+        markerStatus="normal"
+        highlightedPipeIds={[]}
+        onSelectPipe={() => undefined}
+      />,
+    );
+    await waitFor(() =>
+      expect(map.setSourceData).toContainEqual({ id: "pipe-ry", data: fullNetwork }),
+    );
+    const lib = await mocked();
+    expect(lib.Map.instances).toHaveLength(1);
+    expect(screen.getByTestId("gis-network-view")).toHaveAttribute("data-map-scope", "full");
+  });
+
   it("installs two VALID line layers over the one source — specs, not call counts", async () => {
     renderView();
     const map = await mountedMap();
@@ -369,6 +480,7 @@ describe("GisNetworkView", () => {
     // One Map for the whole lifecycle — a remount would flash and lose the camera.
     const lib = await mocked();
     expect(lib.Map.instances).toHaveLength(1);
+    expect(map.jumpTo).not.toHaveBeenCalled();
     expect(screen.getByTestId("gis-network-view")).toHaveAttribute(
       "data-highlighted-pipes",
       "4926",

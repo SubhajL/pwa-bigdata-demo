@@ -270,6 +270,14 @@ export interface GisNetwork {
 
 export type GisScope = "map-ta-phut" | "full";
 
+/** MapLibre camera state retained independently for each GIS scope. */
+export interface GisCamera {
+  readonly center: readonly [number, number];
+  readonly zoom: number;
+  readonly bearing: number;
+  readonly pitch: number;
+}
+
 /** The GIS view's lifecycle: dark landing distinguishes disabled from broken. */
 export type GisAvailability = "idle" | "loading" | "ready" | "disabled" | "unavailable";
 

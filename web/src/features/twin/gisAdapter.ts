@@ -14,6 +14,7 @@ import type {
   GisLineFeature,
   GisManifest,
   GisNetwork,
+  GisScope,
   ImpactZoneCollection,
   SecResponse,
 } from "./types";
@@ -23,7 +24,15 @@ import type {
 export function focusBounds(
   manifest: GisManifest,
 ): readonly [readonly [number, number], readonly [number, number]] | null {
-  const bounds = manifest.datasets["map-ta-phut"]?.bounds_wgs84;
+  return scopeBounds(manifest, "map-ta-phut");
+}
+
+/** One audited dataset's bounds as [[west, south], [east, north]], or null if malformed. */
+export function scopeBounds(
+  manifest: GisManifest,
+  scope: GisScope,
+): readonly [readonly [number, number], readonly [number, number]] | null {
+  const bounds = manifest.datasets[scope]?.bounds_wgs84;
   if (bounds == null || bounds.length !== 4) return null;
   const [west, south, east, north] = bounds;
   if (![west, south, east, north].every(Number.isFinite)) return null;

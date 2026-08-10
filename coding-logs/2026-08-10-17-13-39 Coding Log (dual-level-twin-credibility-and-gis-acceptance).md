@@ -285,3 +285,97 @@ LOW
 ### Formal disposition
 
 - PASS. No findings block commit or the normal PR lifecycle.
+
+## PR A post-merge exact-SHA verification (2026-08-10 17:36 +0700)
+
+- PR: `#58`; squash merge SHA: `e7327dcf173381477c08a1c1f848d69707e7dc0b`.
+- Clean detached worktree: `/Users/subhajlimanond/dev/worktrees/pwa-pr58-postmerge.20260810`.
+- Verified `HEAD == origin/main == e7327dcf...`; worktree clean.
+- API presentation scope: `2 passed`.
+- Frontend affected scope: `64 passed`; `pnpm typecheck` passed; production build and GIS dynamic-chunk isolation passed.
+- Primary checkout fast-forwarded to the exact merge SHA while preserving exactly its two pre-existing modified Coding Logs.
+
+## PR B implementation — focus-first GIS scope and independent cameras
+
+### RED (2026-08-10 17:40 +0700)
+
+- Clean worktree/branch: `/Users/subhajlimanond/dev/worktrees/pwa-gis-scope-camera.20260810`, `feat/gis-scope-camera`, based on verified `e7327dcf...`.
+- Added contracts for the missing scope selector, 19/9,273 manifest counts, scope-specific bounds, focus-first/lazy-full request order, in-place source changes, camera snapshot/restore, visible feature evidence, and the hydraulic-connectivity non-claim.
+- Focused Vitest result: 4 files failed for the expected missing behaviors: `GisScopeSwitcher` absent, `scopeBounds` absent, full scope still fit to focus, camera `jumpTo`/snapshot absent, and no scope controls in the screen. Existing adjacent tests remained green.
+
+### GREEN and wiring (2026-08-10 17:43 +0700)
+
+- `GisScopeSwitcher` exposes manifest-derived `Map Ta Phut focus · 19 pipes` and `Rayong overview · 9,273 pipes`; focus remains the only initial network request and full is fetched once on demand then cached.
+- A full-scope failure preserves the valid focus map and reports a scope-specific error; it does not downgrade the entire GIS feature or substitute geometry.
+- `GisNetworkView` keeps one Map/WebGL instance while swapping the verified base GeoJSON source in place. It captures center/zoom/bearing/pitch per scope, restores a saved camera with `jumpTo`, and fits audited manifest bounds only on a scope's first visit. Logical/GIS unmounts preserve the active camera through screen-owned state.
+- Readiness now requires the active scope's exact source-ingestion count and nonzero rendered linework. The UI exposes expected/source/rendered values without falsely requiring every full-network feature to be simultaneously query-rendered in the viewport.
+- Live highlight/footprint updates remain isolated to `setFilter`/overlay `setData`; they do not enter the scope/camera effect.
+- Visible provenance states REAL geometry/attributes, SIMULATED placement/telemetry/customer impact, and explicitly says shapefile proximity does not establish hydraulic connectivity.
+- Focused Vitest: `54 passed`; TypeScript passed; ESLint passed; production build and GIS chunk-isolation passed. Playwright discovery parses the new real-bundle `2.1b` test: focus first, lazy/cached full, exact source count, nonzero rendered evidence, and preserved WebGL canvas identity.
+
+### Independent QCHECK and remediation (2026-08-10 17:49 +0700)
+
+The delegated read-only QCHECK reported one HIGH, two MEDIUM, and coverage/accessibility notes; all were accepted.
+
+- HIGH: cleanup before MapLibre `load` saved the library's uninitialized/default camera and could poison the next focus entry. RED: leave GIS before firing `load`, re-enter, then `load` incorrectly used `jumpTo`. Fix: cleanup reports a camera only after the audited initial fit/restore has completed. GREEN: re-entry calls focus `fitBounds`, never default-camera `jumpTo`.
+- MEDIUM: an unresolved lazy full request disabled both scope choices indefinitely. RED: gate the full response and click the still-valid focus choice; `aria-busy` stayed true. Fix: focus acts as cancel while full is pending; request generation is invalidated and an `AbortController` aborts transport, so a late completion cannot switch scope/camera.
+- MEDIUM: `gisPipe` cleared before the optional full request succeeded, so a 503 erased valid focus-pipe details. RED: select bound pipe 4926, fail full, and details reverted to the prompt. Fix: clear the pipe only on a real cached/successful scope transition. GREEN: the focus map and 4926 details remain.
+- Coverage: camera integration now restores both moved focus and moved full cameras, then proves the active focus camera survives a logical/GIS unmount. The explicit `Fit / Reset` control fits active audited bounds. The visible count overlay no longer uses a live-region role, avoiding repeated announcements on render events.
+
+### Final PR B gates before formal review
+
+- Full frontend Vitest: `80 files / 708 tests passed`.
+- Focused final scope: `58 passed` across scope switcher, adapter, map lifecycle, and screen integration.
+- ESLint, TypeScript, production build, and GIS dynamic-chunk isolation: passed.
+- Playwright Topic 2 GIS discovery: `10 tests` parsed, including new real-bundle `2.1b`.
+- Existing jsdom navigation and React `act(...)` warnings remain non-failing baseline noise; no new warning class was introduced by this slice.
+
+## Review (2026-08-10 17:51 +0700) - working-tree
+
+### Reviewed
+
+- Repo: `/Users/subhajlimanond/dev/worktrees/pwa-gis-scope-camera.20260810`
+- Branch: `feat/gis-scope-camera`
+- Scope: staged working tree against `e7327dcf173381477c08a1c1f848d69707e7dc0b`
+- Commands Run: staged name/stat/whitespace checks; bounded production/test/documentation patch inspection; exact scope/camera/request wiring searches; independent QCHECK; full and focused Vitest; ESLint; TypeScript; production build/chunk verification; Playwright discovery; three consecutive final affected-scope runs.
+
+### Findings
+
+CRITICAL
+
+- None.
+
+HIGH
+
+- None. The independent pre-load camera-poisoning finding was remediated and regression-tested before this formal review.
+
+MEDIUM
+
+- None. The independent stalled-request cancellation and premature pipe-detail clearing findings were remediated and regression-tested before this formal review.
+
+LOW
+
+- None. The count overlay remains visible but is not a render-churn live region; selected scope buttons remain keyboard-focusable, and the pending full choice alone is disabled while focus provides cancellation.
+
+### Open Questions / Assumptions
+
+- The new real-bundle E2E is source-delivered and parses, but actual 9,273-feature browser execution remains deliberately deferred to the approved GIS-enabled exact-SHA environment. No dark-stack run can substitute for it.
+- Full-network readiness uses exact source ingestion plus nonzero rendered/painted linework; it does not claim that all 9,273 features are simultaneously visible in a viewport. The visible overlay exposes actual rendered count for browser evidence.
+- This PR adds the operator-facing fit/reset control and durable camera semantics. The 20-cycle, resize, incident-while-panned, trace/video, console/WebGL, and performance budgets remain the next dedicated acceptance slice.
+
+### Recommended Tests / Validation
+
+- Completed: full frontend `708 passed`; build/lint/typecheck and GIS chunk isolation green.
+- Completed: final focused `58 passed` three consecutive times.
+- Completed: Playwright discovery for all 10 Topic 2 GIS tests.
+- Post-merge: run the focused unit/build gate at exact merge SHA. After the dedicated acceptance harness lands, rebuild an approved GIS-enabled exact SHA and execute the real browser interaction/performance contract.
+
+### Rollout Notes
+
+- No API, database, bundle schema, or activation-default change. GIS remains dark unless the independently approved source/bundle digests are supplied.
+- Full Rayong network data loads only after explicit selection and remains in memory for the session. Cancelled or failed full loading preserves focus geometry, selection, and camera.
+- Backout is a normal PR revert; the logical view and existing dark/unavailable GIS states remain intact.
+
+### Formal disposition
+
+- PASS. No findings block commit or the normal PR lifecycle.

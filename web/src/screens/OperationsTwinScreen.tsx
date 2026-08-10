@@ -11,6 +11,7 @@ import { DemoScenarioPanel } from "@/features/twin/DemoScenarioPanel";
 import { EnergyContextCard } from "@/features/twin/EnergyContextCard";
 import { availabilityFromError, highlightedPipeIds, selectedPipeFeature } from "@/features/twin/gisAdapter";
 import { GisPipeDetails } from "@/features/twin/GisPipeDetails";
+import { GisScopeSwitcher } from "@/features/twin/GisScopeSwitcher";
 import { LazyChunkBoundary } from "@/features/twin/LazyChunkBoundary";
 import { ImpactPanel } from "@/features/twin/ImpactPanel";
 import { ProcessSchematic } from "@/features/twin/ProcessSchematic";
@@ -39,8 +40,10 @@ import type {
   DemoCustomerDetail,
   DeviceLiveState,
   GisAvailability,
+  GisCamera,
   GisManifest,
   GisNetwork,
+  GisScope,
   ImpactResponse,
   ImpactZoneCollection,
   SecResponse,
@@ -103,8 +106,12 @@ export function OperationsTwinScreen(): JSX.Element {
   const [view, setView] = useState<TwinView>("logical");
   const [gisAvailability, setGisAvailability] = useState<GisAvailability>("idle");
   const [gisManifest, setGisManifest] = useState<GisManifest | null>(null);
-  const [gisNetwork, setGisNetwork] = useState<GisNetwork | null>(null);
+  const [gisNetworks, setGisNetworks] = useState<Partial<Record<GisScope, GisNetwork>>>({});
+  const [gisScope, setGisScope] = useState<GisScope>("map-ta-phut");
+  const [gisLoadingScope, setGisLoadingScope] = useState<GisScope | null>(null);
+  const [gisScopeError, setGisScopeError] = useState<string | null>(null);
   const [gisPipe, setGisPipe] = useState<number | null>(null);
+  const [gisCameras, setGisCameras] = useState<Partial<Record<GisScope, GisCamera>>>({});
 
   // The clickable low-pressure impact experience (PR-J). One shared drawer, opened from the
   // footprint OR a highlighted pipe, in either view. The impact zone GeoJSON is fetched for the
@@ -186,7 +193,7 @@ export function OperationsTwinScreen(): JSX.Element {
           fetchGisNetwork("map-ta-phut"),
         ]);
         setGisManifest(manifest);
-        setGisNetwork(network);
+        setGisNetworks({ "map-ta-phut": network });
         setGisAvailability("ready");
         // First load while still on GIS: select the bound pump so SEC (2.3) rides the
         // same binding. Re-entry when the bundle is already loaded is handled in
@@ -204,6 +211,59 @@ export function OperationsTwinScreen(): JSX.Element {
   const retryGis = useCallback((): void => {
     gisFetchStarted.current = false;
     setGisAvailability("idle");
+  }, []);
+
+  const gisScopeRequest = useRef(0);
+  const gisScopeAbort = useRef<AbortController | null>(null);
+  const changeGisScope = useCallback(
+    (next: GisScope): void => {
+      if (next === gisScope) {
+        if (gisLoadingScope != null) {
+          gisScopeRequest.current += 1;
+          gisScopeAbort.current?.abort();
+          gisScopeAbort.current = null;
+          setGisLoadingScope(null);
+          setGisScopeError(null);
+        }
+        return;
+      }
+      if (gisLoadingScope != null) return;
+      setGisScopeError(null);
+      const cached = gisNetworks[next];
+      if (cached != null) {
+        setGisPipe(null);
+        setGisScope(next);
+        return;
+      }
+      const token = ++gisScopeRequest.current;
+      const controller = new AbortController();
+      gisScopeAbort.current = controller;
+      setGisLoadingScope(next);
+      void (async (): Promise<void> => {
+        try {
+          const network = await fetchGisNetwork(next, controller.signal);
+          setGisNetworks((current) => ({ ...current, [next]: network }));
+          if (token === gisScopeRequest.current && viewRef.current === "gis") {
+            setGisPipe(null);
+            setGisScope(next);
+          }
+        } catch {
+          if (!controller.signal.aborted && token === gisScopeRequest.current) {
+            setGisScopeError("ไม่สามารถโหลดขอบเขต Rayong overview ได้ · ยังคงแสดง Map Ta Phut focus");
+          }
+        } finally {
+          if (token === gisScopeRequest.current) {
+            gisScopeAbort.current = null;
+            setGisLoadingScope(null);
+          }
+        }
+      })();
+    },
+    [gisLoadingScope, gisNetworks, gisScope],
+  );
+
+  const rememberGisCamera = useCallback((scope: GisScope, camera: GisCamera): void => {
+    setGisCameras((current) => ({ ...current, [scope]: camera }));
   }, []);
 
   // Re-entering the GIS tab is the natural retry gesture after a transient failure.
@@ -494,7 +554,13 @@ export function OperationsTwinScreen(): JSX.Element {
               availability={gisAvailability}
               onRetry={retryGis}
               manifest={gisManifest}
-              network={gisNetwork}
+              network={gisNetworks[gisScope] ?? null}
+              scope={gisScope}
+              loadingScope={gisLoadingScope}
+              scopeError={gisScopeError}
+              onChangeScope={changeGisScope}
+              initialCamera={gisCameras[gisScope] ?? null}
+              onCameraChange={rememberGisCamera}
               markerStatus={
                 gisManifest != null
                   ? statusOf(gisManifest.demo_binding.scenario_asset_id)
@@ -544,6 +610,12 @@ interface GisViewSectionProps {
   readonly onRetry: () => void;
   readonly manifest: GisManifest | null;
   readonly network: GisNetwork | null;
+  readonly scope: GisScope;
+  readonly loadingScope: GisScope | null;
+  readonly scopeError: string | null;
+  readonly onChangeScope: (scope: GisScope) => void;
+  readonly initialCamera: GisCamera | null;
+  readonly onCameraChange: (scope: GisScope, camera: GisCamera) => void;
   readonly markerStatus: StatusKind;
   readonly highlighted: readonly number[];
   readonly gisPipe: number | null;
@@ -569,6 +641,12 @@ function GisViewSection({
   onRetry,
   manifest,
   network,
+  scope,
+  loadingScope,
+  scopeError,
+  onChangeScope,
+  initialCamera,
+  onCameraChange,
   markerStatus,
   highlighted,
   gisPipe,
@@ -622,7 +700,24 @@ function GisViewSection({
     );
   }
   return (
-    <div className="mt-4 grid gap-4 lg:grid-cols-[2fr_1fr]">
+    <div className="mt-4 flex flex-col gap-3">
+      <GisScopeSwitcher
+        manifest={manifest}
+        scope={scope}
+        loadingScope={loadingScope}
+        onChange={onChangeScope}
+      />
+      <p className="text-dense text-on-surface-variant">
+        REAL pipe geometry and attributes · SIMULATED P-2 placement, telemetry, and customer
+        impact · Shapefile proximity does not establish hydraulic connectivity.
+      </p>
+      {scopeError != null && (
+        <Alert variant="error">
+          <AlertTitle>โหลดขอบเขต GIS ไม่สำเร็จ</AlertTitle>
+          <AlertDescription>{scopeError}</AlertDescription>
+        </Alert>
+      )}
+      <div className="grid gap-4 lg:grid-cols-[2fr_1fr]">
       <LazyChunkBoundary
         fallback={
           <div className="h-[560px] w-full" data-testid="gis-chunk-failed">
@@ -639,6 +734,9 @@ function GisViewSection({
           <GisNetworkView
             manifest={manifest}
             network={network}
+            scope={scope}
+            initialCamera={initialCamera}
+            onCameraChange={onCameraChange}
             markerStatus={markerStatus}
             highlightedPipeIds={highlighted}
             onSelectPipe={onSelectPipe}
@@ -663,6 +761,7 @@ function GisViewSection({
         <ImpactPanel impact={activeImpact} loading={impactLoading} onOpenDrawer={onOpenImpact} />
         <TwinProvenanceLegend />
         <DemoScenarioPanel />
+      </div>
       </div>
     </div>
   );

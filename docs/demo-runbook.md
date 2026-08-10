@@ -136,12 +136,17 @@ ordered rows.
 
 ### Optional GIS view — แผนที่ GIS มาบตาพุด (PR-H, ships DARK)
 
-The `/operations` screen carries a second tab, **แผนที่ GIS มาบตาพุด**: real Rayong pipe
-geometry (MapLibre canvas, 19-feature Map Ta Phut focus) synchronized to the same live
-scenario state, with a field-level provenance legend — pipe lines/attributes are **REAL**
+The `/operations` screen carries a second tab, **แผนที่ GIS มาบตาพุด**, with two explicit
+scopes: **Map Ta Phut focus · 19 pipes** loads first, while **Rayong overview · 9,273 pipes**
+loads only when selected. Each scope preserves its own center, zoom, bearing, and pitch; switching
+back restores that camera, and live incident updates do not recreate the map. The real Rayong pipe
+geometry (MapLibre canvas) is synchronized to the same live scenario state, with visible expected,
+source-ingested, and rendered counts plus a field-level provenance legend — pipe lines/attributes are **REAL**
 (from the delivered shapefile), the `0.54 kWh/m³` figure is an **OFFICIAL** East Water
 2025 system-wide reference (context only, never a station value or target), and device
 status, the P-2 placement/pipe binding, and customer impact remain **SIMULATED**.
+Shapefile proximity is not hydraulic connectivity; the GIS surface does not infer network direction,
+endpoint connectivity, or customer-to-pipe relationships.
 
 It is OFF by default and stays off for judged runs until data-owner permission is
 recorded in `docs/data/pipe-ry-provenance.md`; the tab then shows an explicit
