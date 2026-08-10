@@ -584,3 +584,276 @@ No findings remain in the remediated candidate.
 
 ### Rollout Notes
 - Source-only hardening; no migration, deployment, or destructive reset.
+
+## Review (2026-08-10 10:44:15 +0700) - system
+
+### Reviewed
+- Repo: `/Users/subhajlimanond/dev/pwa-bigdata-demo`
+- Branch: `main`
+- Scope: entire scored 100-point demo, Gate A2 closure items 1-6, exact-SHA evidence, and TOR provenance
+- Commands Run: repo identity/status/log; PR #55 merge/check rollup; docs/rubric/runbook/coverage inspection;
+  exact code/test searches; external artifact inventory; `shasum -a 256 -c SHA256SUMS`; compact JSON/HAR
+  inspection; human visual review of both DevTools PNGs; detached-worktree item-1.3 revalidation; detached
+  source cleanliness; Compose status/labels; focused API/harness pytest (`73 passed in 9.23s`); focused
+  web incident tests (`40 passed`, with three React `act(...)` warnings); two independent read-only audits;
+  official-source web search for procurement `69069355199` / `S60210000004`.
+- Sources: `POC_SPEC.md`, `CLAUDE.md`, `docs/demo-runbook.md`, `docs/demo-coverage.md`,
+  `docs/item-1.3-devtools-evidence.md`, `docs/DREP-PR9-PR17.md`, `Makefile`, acceptance/rehearsal/HAR
+  harnesses, incident/MQTT production paths and tests, external evidence bundle
+  `/Users/subhajlimanond/dev/evidence/pwa-gate-a2-117bb94-20260810/`.
+
+### High-Level Assessment
+- Current `main == origin/main == 117bb94eae449ff36ef3fb1ee3fccd28c6edc9b6`; PR #55 is merged,
+  but GitHub has zero hosted checks. The protected primary checkout retains an unrelated user-owned Coding
+  Log modification; the accepted runtime/evidence source is instead the clean detached worktree
+  `/Users/subhajlimanond/dev/worktrees/pwa-gate-a2-postmerge.20260810` at that SHA.
+- Closure items 1 (incident lifetime/order) and 2 (one bad MQTT message amid good traffic) are implemented,
+  regression-tested, and exercised by three passing score-gate runs plus a passing rehearsal.
+- Literal Chrome/HAR behavior for item 1.3 is strongly proven: 960 exact HTTP 200 GETs, required payload,
+  `Server-Timing`, and 8.645 ms arithmetic mean. However the Headers PNG visibly contains
+  `Cookie: theme=light` while the capture contract requires redaction of any visible cookie and the manifest
+  attests `visually_reviewed_redacted: true`. The machine verifier cannot detect this semantic mismatch.
+- Three warm score-gate runs (113s/108s/108s) and the subsequent v2 rehearsal passed at unchanged SHA;
+  rehearsal timings were 583 ms footprint, 93 ms drawer, 11,913 ms model-critical, and 11,656 ms recovery.
+  The rehearsal binds the nonconforming item-1.3 manifest, so the sequence ran successfully but the bundle is
+  not certification-clean.
+- No evidence proves a hostile second-operator run with no developer intervention. No original TOR/annex PDF
+  or bilingual clause-by-clause signoff exists in the repo/evidence bundle. The 16-row/100-point rubric remains
+  an internal transcription. Therefore `100/100` and final Gate A2 certification are not defensible yet.
+
+### As-Is Pipeline Diagram
+- Curated PWA roster plus clearly simulated signals -> normal Python simulator -> QoS-1 MQTT/Mosquitto ->
+  API Paho subscriber/validation -> atomic ingress ledger plus Timescale telemetry or DLQ -> REST/status/history/
+  impact/model endpoints and `/ws/twin` -> React pipeline/twin/predictive screens. A one-shot bad-asset publisher
+  runs beside the normal simulator for item 1.5. A demo-only API director writes traceable `source='DEMO'`
+  scenario rows directly to Timescale to steer deterministic Topic 2/3 transitions; scorer/model outputs then
+  broadcast through the same live twin path. Acceptance runs all 16 browser checks; rehearsal drives the visible
+  pressure/customer/model/recovery sequence and binds source plus item-1.3 evidence.
+
+### Strengths
+- Exact-SHA external acceptance/rehearsal evidence is checksum-valid, clean before/after, canonical-origin bound,
+  and tied to the live Compose file from the detached worktree.
+- Incident identity is keyed by `assetId:episodeRevision`; async impact ownership and drawer lifetime follow that
+  identity, and the rehearsal clicks the visible footprint concurrently with model-critical observation.
+- Item 1.5 is a one-shot MQTT/PUBACK path with exact DLQ +1 and valid committed traffic before/after; the normal
+  simulator is neither recreated nor switched to an all-bad mode.
+- All 16 internal rubric rows have visible implementation paths and passing browser gate coverage.
+
+### Key Risks / Gaps (severity ordered)
+CRITICAL
+- None in the implemented runtime paths inspected.
+
+HIGH
+- **Gate A2 item-1.3 evidence attestation is false under its own contract.** The Headers screenshot visibly shows
+  `Cookie: theme=light`, contrary to `docs/item-1.3-devtools-evidence.md:13-16`, while its manifest says the image
+  was reviewed/redacted. Observable impact: an adversarial reviewer can reject the evidence bundle even though
+  endpoint behavior passes. Recapture with a cookie-free dedicated profile or redact the line, regenerate hashes,
+  independently review the PNG, and rerun the bound sequence.
+- **No hostile second-operator/no-developer record.** `docs/demo-runbook.md:1-4` claims the runbook is runnable by
+  such an operator, but capability is not execution evidence. Observable impact: judge-operability and hidden
+  developer dependence remain untested. Run a predefined hostile protocol with operator/witness attestation,
+  recording, transcript, deviations, and hashes.
+- **No primary TOR or bilingual signoff.** `POC_SPEC.md:233-266` is not an authenticated source. Observable impact:
+  exact Thai wording, weights, timing semantics, `real data`, and partial-credit rules cannot be guaranteed. Obtain
+  the official document for procurement `69069355199`, hash/render/review it, and get clause-by-clause bilingual
+  procurement/domain-owner signoff.
+
+MEDIUM
+- The DevTools PNG also shows a red `disconnected: Unspecified error` panel and personal browser chrome. It does
+  not negate the 200/Timing proof but weakens judge presentation and privacy. Recapture in a clean profile with a
+  visibly healthy application surface.
+- `docs/demo-coverage.md:32-41,117-134` is stale: it still says Gate A2 lacks one-SHA evidence despite today's
+  bundle. Update only after the bundle is certification-clean; keep human/TOR gates separate from machine Gate A2.
+- The focused impact suite passes but emits three unwrapped React state-update warnings in T7h. Clean up the test
+  so real async regressions cannot hide in warning noise.
+- The 27 MB raw HAR remains outside the final bundle although the runbook calls for deletion after successful
+  verification. It may retain sensitive data. Remove it securely only with explicit authorization after replacement
+  evidence is certified.
+
+LOW
+- PR #55 has no hosted checks. Local evidence is substantial, but a future candidate should publish small required
+  hosted gates or a signed evidence attestation so reviewers do not rely only on an operator host.
+
+### Drift Matrix
+| Intended | Implemented/current evidence | Impact | Fix direction |
+|---|---|---|---|
+| Cookie/session-free readable Headers PNG | Visible `Cookie: theme=light`; manifest attests redacted | Bundle can be rejected | Recapture/redact and dual-review |
+| One final exact-SHA certified sequence | Correct order/SHA, but rehearsal binds nonconforming PNG manifest | Execution pass is not clean certification | Replace manifest, rerun 3x then rehearsal |
+| Second operator, no developer present | Runbook capability only | Operational independence unproven | Hostile witnessed run |
+| Primary Thai TOR controls rubric | Internal English-heavy transcription only | Score/semantics unverified | Acquire/hash PDF and bilingual signoff |
+| Readiness docs reflect current truth | Coverage still says one-SHA bundle absent | Operators may report stale status | Reconcile after clean closure |
+| Silent, deterministic focused tests | T7h emits three React `act(...)` warnings | Warning noise can mask regressions | Await/act-wrap updates and fail on warnings |
+
+### Nit-Picks / Nitty Gritty
+- The current primary worktree is intentionally not acceptance-clean because of a preserved user Coding Log edit;
+  never use it to replace the clean detached-worktree evidence.
+- The evidence SHA-256 list validates artifact integrity after capture, but it is unsigned and remains trusted-host
+  evidence. Record operator/witness identities and optionally sign the top-level checksum file.
+- Keep the demo director's direct-Timescale Topic 2/3 provenance explicit; do not imply those injected values crossed
+  MQTT or came from production PWA telemetry.
+
+### Tactical Improvements (1-3 days)
+1. Recreate item-1.3 Headers/Timing screenshots in a dedicated clean Chrome profile; done when no cookie/token/session,
+   personal chrome, or red application error is visible and two reviewers sign the image review.
+2. Regenerate/revalidate the sanitized HAR/manifest and checksum list; done when all hashes pass and the raw HAR is
+   removed with authorization after replacement certification.
+3. Rerun external `demo-acceptance-3x` then manifest-bound `demo-rehearsal` at unchanged `117bb94`; done when all
+   source snapshots, Compose identity, timestamps, filenames, and hashes reconcile and both records pass.
+4. Execute the hostile second-operator protocol; done when a non-developer completes the runbook without intervention,
+   an observer signs the no-intervention/deviation record, and recording/transcript/checksums are retained externally.
+5. Clean T7h's React warnings and make focused test output warning-free; done when the same 40 tests pass silently.
+6. Reconcile `docs/demo-coverage.md`; done when it separately reports machine Gate A2, hostile rehearsal, primary TOR,
+   bilingual signoff, and cold/GIS optionality without collapsing them into one claim.
+
+### Strategic Improvements (1-6 weeks)
+1. Build a primary-TOR evidence ledger: authoritative URL/retrieval receipt -> immutable PDF/hash -> page render review ->
+   Thai clause -> reviewed English translation -> rubric row/points -> evidence predicate -> signer. Roll out as a
+   documentation-only gate first; change code only when a signed interpretation differs.
+2. Add a signed release-evidence index for each candidate SHA covering hosted checks, manifests, operator/witness
+   attestations, source/runtime identity, and cryptographic hashes. Pilot locally, then make the small hosted checks
+   required before future PR merges.
+3. Add an operator acceptance pack generator that never claims human review automatically: it should index artifacts,
+   reserve explicit manual signoff fields, validate chronology/SHA, and fail closed on missing signatures.
+
+### Big Architectural Changes (only if justified)
+- None justified for scoring closure. The remaining blockers are evidence governance, independent operation, and primary
+  requirements provenance; a runtime redesign would add risk without closing them.
+
+### Open Questions / Assumptions
+- The 16-row table is evaluated as the current internal rubric only; no official partial-credit policy was found.
+- Warm acceptance is the authorized final run mode here. A true cold run remains separate and destructive; no fresh
+  `CONFIRM_VOLUME_RESET=1` authorization was given or used.
+- The visible `theme=light` cookie is likely non-secret, but the repository contract says redact if *any* cookie is
+  visible; this review applies the written contract literally.
+- Current honest claim: `16/16 implemented; exact-SHA warm score gate and rehearsal executed successfully; Gate A2
+  certification, hostile operator acceptance, and primary-TOR signoff remain open.`
+
+## Implementation (2026-08-10 11:13:57 +0700) - detailed 1.x/2.x/3.x scoring playbooks
+
+### Goal and scope
+- Branch: `docs/scoring-item-playbooks`, isolated worktree based on refreshed
+  `origin/main == 117bb94eae449ff36ef3fb1ee3fccd28c6edc9b6`.
+- Updated the existing `docs/demo-runbook.md` in place; no competing playbook was created.
+- Added a detailed, second-operator-ready section for all 16 internally transcribed scoring rows.
+  Each section contains prerequisites, operator steps, narration, visible proof, exact pass/fail
+  predicates, reset/recovery, retained evidence, common failures, and a hostile-judge challenge.
+- Kept the compact topic tables as the live-demo index and corrected the automated-gate wording so
+  it does not substitute for literal DevTools/IDE/Swagger evidence, independent operation, or
+  primary-TOR interpretation.
+
+### Discovery and delegated support
+- Auggie could not be bounded through an available interface, so the required fallback used direct
+  reads plus exact-string searches across `POC_SPEC.md`, the runbook/coverage/E2E docs, all topic and
+  scenario Playwright specs, Make/demo scripts, feedback schema/route, and evidence-doc tests.
+- One read-only `terra_support` audit independently mapped gaps for all 16 criteria. It made no edits
+  and did not run lifecycle operations. Its findings were integrated only after primary inspection.
+
+### TDD contract
+- File: `api/tests/test_evidence_docs.py`.
+- Test: `test_runbook_has_a_complete_operator_playbook_for_every_scored_item`.
+- First attempted command used the worktree-local `api/.venv` and failed setup because isolated
+  worktrees do not contain that ignored environment; it was not accepted as RED.
+- Exact RED command:
+  `/Users/subhajlimanond/dev/pwa-bigdata-demo/api/.venv/bin/pytest -q api/tests/test_evidence_docs.py -k complete_operator_playbook`
+- Expected RED: no ordered `### Playbook 1.1` through `3.6` sections existed; pytest reported
+  `headings == []` against the 16-row/100-point expected list.
+- Exact GREEN command: the same command after documentation implementation -> `1 passed,
+  12 deselected in 0.01s`.
+- First full evidence-doc run found a legitimate existing honesty-rail failure because the new prose
+  placed `real` close to `customer`; wording was corrected to avoid any positive-real-customer
+  ambiguity. Full rerun -> `13 passed in 0.02s`.
+
+### Files changed and why
+- `docs/demo-runbook.md`: 16 complete playbooks plus honest automated-evidence boundary.
+- `api/tests/test_evidence_docs.py`: ordered/point-total/field-completeness and criterion-specific
+  proof/provenance regression contract.
+- Current Coding Log: preserved the immediately preceding system review and recorded this slice.
+
+### Wiring verification
+| Component | Non-test call site | Registration/config load | Schema/contract match |
+|---|---|---|---|
+| Detailed scoring playbooks | `docs/demo-runbook.md` is the operator entrypoint named by `Makefile`, coverage, and E2E README | Existing repo documentation path; no runtime registration | Headings/points match `POC_SPEC.md` 1.1-3.6 and sum to 100 |
+| Documentation contract | `api/tests/test_evidence_docs.py` reads the real runbook | Collected by the existing API pytest suite | Requires all ten fields and item-specific evidence phrases |
+
+### Behavior and risk notes
+- Documentation-only: no application/runtime behavior, schema, migration, API, environment variable,
+  Docker volume, or evidence artifact changed.
+- Item 1.3 playbook explicitly fails visible cookies/personal chrome/unhealthy error surfaces and
+  requires independent screenshot review; it does not certify the existing nonconforming PNG.
+- Demo-director Topic 2/3 provenance remains explicit (`source='DEMO'`, direct Timescale, not MQTT).
+- Cold reset remains separately authorized and destructive; it was not run.
+
+### QCHECK and remediation (2026-08-10 11:26:32 +0700)
+- Independent read-only QCHECK reported two MEDIUM findings and one LOW finding; no CRITICAL or
+  HIGH finding remained after the initial cleanup correction.
+- RESOLVED — item 1.2 no longer treats the fast `make demo-reconnect` restart as sufficient visual
+  proof. The primary hostile procedure now uses explicit stop -> observe the same DOM down/pending
+  -> start -> connected plus committed growth, with the script described as corroboration only.
+- RESOLVED — added a top-level hostile second-operator protocol with independent roles, developer
+  absence/unreachability, stop conditions, all-16 execution, recovery/deviation logging, evidence
+  checksums, and a dual-signed `hostile-rehearsal/v1` record template.
+- RESOLVED — item 3.4 now generates a timestamp-plus-PID marker and requires a zero-row preflight.
+  It preserves the inserted evidence row by default; exact-marker DELETE is optional only on an
+  explicitly preauthorized disposable database and is not a scoring predicate.
+- During command validation, the first documented psql form using `-v` plus `:'marker'` under
+  `psql -c` failed with a syntax error. The runbook was corrected to expand the controlled generated
+  marker in the shell. A read-only literal replay returned count `0` and made no database change.
+
+### Final quality gates
+- Documentation contract: `13 passed`; the affected playbook test then passed three consecutive
+  runs (`1 passed, 12 deselected` each) after the final contract changes.
+- API: `606 passed in 281.47s`; Ruff clean; mypy clean (`65 source files`).
+- Simulator: `48 passed in 13.44s`; Ruff clean; mypy clean (`15 source files`).
+- ML: `46 passed, 4 skipped in 7.28s`; Ruff clean; mypy clean (`13 source files`).
+- Web (unchanged source, dependency-bearing primary checkout at the same base SHA): Vitest
+  `77 files / 687 tests passed`; ESLint clean; TypeScript clean; production Vite build and GIS
+  chunk isolation verification passed. Existing React `act(...)`, jsdom navigation, Node
+  localStorage, dynamic-import, and large-chunk warnings remain non-fatal baseline noise.
+- `git diff --check` passed. The deliberately broad root-level pytest/mypy invocations were not
+  accepted as gates because this multi-package repo has duplicate `tests` modules and per-package
+  import/config roots; the documented package-scoped commands above are authoritative and green.
+- No runtime score gate, evidence recapture, hostile human rehearsal, cold reset, or TOR signoff was
+  claimed or performed by this documentation slice.
+
+## Review (2026-08-10 11:27:28 +0700) - working-tree
+
+### Reviewed
+- Repo: `/Users/subhajlimanond/dev/worktrees/pwa-scoring-item-playbooks.20260810`
+- Branch: `docs/scoring-item-playbooks`
+- Scope: staged working tree based on `117bb94eae44`
+- Commands Run: staged status/stat/check; targeted staged test diff; exact heading/field/provenance
+  searches; complete playbook contract three times; full package-scoped pytest/Ruff/mypy gates;
+  web Vitest/ESLint/TypeScript/build; read-only literal feedback marker SQL replay.
+
+### Findings
+CRITICAL
+- None.
+
+HIGH
+- None.
+
+MEDIUM
+- None. The preceding independent QCHECK findings are resolved in the reviewed candidate: item 1.2
+  uses observable stop/observe/start proof, item 3.4 is collision-checked and preserve-by-default,
+  and the hostile independent rehearsal now has an explicit signed protocol.
+
+LOW
+- None.
+
+No findings remain in the reviewed documentation/test candidate.
+
+### Open Questions / Assumptions
+- The 16 scoring rows and weights remain the repository's internal transcription until the original
+  TOR is obtained, authenticated, translated, and signed clause by clause.
+- A runnable hostile protocol is not proof that the second-operator rehearsal happened. The existing
+  item-1.3 screenshots also remain nonconforming under their cookie/red-error cleanliness contract.
+
+### Recommended Tests / Validation
+- Commit the reviewed files, inspect the PR and hosted-check state, merge normally, and verify the
+  documentation contract at the landed SHA.
+- Separately recapture literal item-1.3 evidence and run external acceptance 3x then rehearsal at one
+  unchanged landed SHA; execute and sign the hostile human protocol; complete primary-TOR signoff.
+
+### Rollout Notes
+- Documentation and a static regression test only; no runtime deployment, migration, reset, or
+  compatibility change. Exact-SHA external evidence must be recaptured after the final merge SHA.
