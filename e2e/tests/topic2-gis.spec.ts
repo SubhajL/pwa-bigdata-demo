@@ -304,6 +304,46 @@ test.describe("real-bundle proofs (PIPE_GIS_ENABLED=1)", () => {
     await expect(page.getByTestId("twin-provenance-legend")).toBeVisible();
   });
 
+  test("2.1b — focus loads first; the audited 9,273-pipe Rayong scope is lazy and cached", async ({ page }) => {
+    const manifest = await apiJson<GisManifestLite>("/api/twin/gis/manifest");
+    expect(manifest.datasets["map-ta-phut"].feature_count).toBe(19);
+    expect(manifest.datasets.full.feature_count).toBe(9273);
+    const networkRequests: string[] = [];
+    page.on("request", (request) => {
+      if (request.url().includes("/api/twin/gis/network")) networkRequests.push(request.url());
+    });
+
+    await openGisTab(page);
+    const view = page.getByTestId("gis-network-view");
+    await expect(view).toHaveAttribute("data-map-ready", "true", { timeout: 20_000 });
+    expect(networkRequests).toHaveLength(1);
+    expect(networkRequests[0]).toContain("scope=map-ta-phut");
+    await expect(
+      page.getByRole("button", { name: /Map Ta Phut focus · 19 pipes/ }),
+    ).toHaveAttribute("aria-pressed", "true");
+    await view.locator("canvas").evaluate((canvas) => {
+      canvas.dataset.scopeIdentity = "same-webgl-context";
+    });
+
+    await page.getByRole("button", { name: /Rayong overview · 9,273 pipes/ }).click();
+    await expect(view).toHaveAttribute("data-map-scope", "full", { timeout: 30_000 });
+    await expect(view).toHaveAttribute("data-source-features", "9273", { timeout: 30_000 });
+    await expect.poll(async () => Number(await view.getAttribute("data-rendered-features"))).toBeGreaterThan(0);
+    await expect(page.getByTestId("gis-feature-status")).toContainText("9,273");
+    await expect(view.locator("canvas")).toHaveAttribute(
+      "data-scope-identity",
+      "same-webgl-context",
+    );
+    expect(networkRequests).toHaveLength(2);
+    expect(networkRequests[1]).toContain("scope=full");
+
+    await page.getByRole("button", { name: /Map Ta Phut focus · 19 pipes/ }).click();
+    await page.getByRole("button", { name: /Rayong overview · 9,273 pipes/ }).click();
+    await expect(view).toHaveAttribute("data-map-scope", "full");
+    expect(networkRequests).toHaveLength(2);
+    await expect(page.getByText(/Shapefile proximity does not establish hydraulic connectivity/)).toBeVisible();
+  });
+
   test("2.3 — simulated live SEC and the official 0.54 reference stay unmistakably separate", async ({ page }) => {
     const manifest = await apiJson<GisManifestLite>("/api/twin/gis/manifest");
     expect(manifest.energy_reference.value_kwh_per_m3).toBe(0.54);

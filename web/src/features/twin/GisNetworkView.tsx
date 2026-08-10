@@ -7,13 +7,22 @@ import "maplibre-gl/dist/maplibre-gl.css";
 import type { StatusKind } from "@/components/StatusChip";
 
 import { GIS_CONFIG } from "./gis.config";
-import { focusBounds, highlightFilter, impactZoneGeoJson, resolveCssColor } from "./gisAdapter";
+import { highlightFilter, impactZoneGeoJson, resolveCssColor, scopeBounds } from "./gisAdapter";
 import { GisDeviceMarker } from "./GisDeviceMarker";
-import type { GisManifest, GisNetwork, ImpactZoneCollection } from "./types";
+import type {
+  GisCamera,
+  GisManifest,
+  GisNetwork,
+  GisScope,
+  ImpactZoneCollection,
+} from "./types";
 
 export interface GisNetworkViewProps {
   readonly manifest: GisManifest;
   readonly network: GisNetwork;
+  readonly scope?: GisScope;
+  readonly initialCamera?: GisCamera | null;
+  readonly onCameraChange?: (scope: GisScope, camera: GisCamera) => void;
   readonly markerStatus: StatusKind;
   readonly highlightedPipeIds: readonly number[];
   /** Select a pipe for its REAL attribute details (a NON-highlighted line click, or the device
@@ -42,6 +51,9 @@ export interface GisNetworkViewProps {
 export function GisNetworkView({
   manifest,
   network,
+  scope = "map-ta-phut",
+  initialCamera = null,
+  onCameraChange,
   markerStatus,
   highlightedPipeIds,
   onSelectPipe,
@@ -89,7 +101,14 @@ export function GisNetworkView({
   useEffect(() => {
     highlightedRef.current = highlightedPipeIds;
   }, [highlightedPipeIds]);
-  const initialRef = useRef({ manifest, network });
+  const cameraChangeRef = useRef(onCameraChange);
+  useEffect(() => {
+    cameraChangeRef.current = onCameraChange;
+  }, [onCameraChange]);
+  const initialRef = useRef({ manifest, network, scope, initialCamera });
+  const activeScopeRef = useRef(scope);
+  const activeNetworkRef = useRef(network);
+  const expectedCountRef = useRef(manifest.datasets[scope]?.feature_count ?? 0);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -103,6 +122,7 @@ export function GisNetworkView({
     });
     mapRef.current = map;
     let failed = false;
+    let cameraApplied = false;
     const failMap = (event: unknown): void => {
       // Never swallow this silently: a style/GPU error is invisible on a blank map,
       // and the one line names the culprit (it cost a debugging session to find an
@@ -122,14 +142,12 @@ export function GisNetworkView({
           const parsedCount = distinctNumericPipeIds(
             map.querySourceFeatures(GIS_CONFIG.sourceId),
           );
-          setSourceFeatureCount((previous) => Math.max(previous ?? 0, parsedCount));
+          setSourceFeatureCount(parsedCount);
           const renderedCount = distinctNumericPipeIds(
             map.queryRenderedFeatures({ layers: [GIS_CONFIG.lineLayerId] }),
           );
           setRenderedFeatureCount(renderedCount);
-          setReady(
-            renderedCount === initial.manifest.datasets["map-ta-phut"].feature_count,
-          );
+          setReady(parsedCount === expectedCountRef.current && renderedCount > 0);
         } catch (error) {
           failMap({ error: error instanceof Error ? error : new Error(String(error)) });
         }
@@ -193,20 +211,11 @@ export function GisNetworkView({
       map.on("click", GIS_CONFIG.zoneFillLayerId, () => {
         openImpactRef.current?.();
       });
-      const bounds = focusBounds(initial.manifest);
-      if (bounds != null) {
-        map.fitBounds(
-          [
-            [bounds[0][0], bounds[0][1]],
-            [bounds[1][0], bounds[1][1]],
-          ],
-          // Initial camera placement is deterministic and immediate. A fly animation
-          // walks through low-zoom tiles and can keep an in-memory GeoJSON source in a
-          // perpetual not-loaded state under software WebGL, leaving a genuinely blank
-          // canvas while every DOM-level check passes.
-          { padding: GIS_CONFIG.fitPadding, animate: false },
-        );
-      }
+      applyScopeCamera(map, initial.manifest, initial.scope, initial.initialCamera);
+      cameraApplied = true;
+      map.on("moveend", () => {
+        reportCamera(map, activeScopeRef.current, cameraChangeRef.current);
+      });
       map.on("click", GIS_CONFIG.lineLayerId, (event: maplibregl.MapLayerMouseEvent) => {
         const raw: unknown = event.features?.[0]?.properties?.pipe_id;
         const pipeId = typeof raw === "number" ? raw : null;
@@ -254,6 +263,9 @@ export function GisNetworkView({
     const onOsFlip = (): void => repaintFromTokens(mapRef.current);
     osScheme?.addEventListener("change", onOsFlip);
     return () => {
+      if (cameraApplied) {
+        reportCamera(map, activeScopeRef.current, cameraChangeRef.current);
+      }
       observer.disconnect();
       osScheme?.removeEventListener("change", onOsFlip);
       markerEl.removeEventListener("click", onMarkerClick);
@@ -276,6 +288,26 @@ export function GisNetworkView({
     // `markerEl` is a stable useState value (created once), so the mount-once map is not
     // torn down by re-renders; listing it satisfies exhaustive-deps without changing that.
   }, [markerEl]);
+
+  // Scope transitions keep the same Map/WebGL context. The old camera is captured before the
+  // base source changes, then the new scope restores its own camera (or uses its audited fit on
+  // first visit). Live incident/status props never enter this effect, so they cannot move it.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (map == null || !loaded) return;
+    if (activeScopeRef.current === scope && activeNetworkRef.current === network) return;
+
+    reportCamera(map, activeScopeRef.current, cameraChangeRef.current);
+    activeScopeRef.current = scope;
+    activeNetworkRef.current = network;
+    expectedCountRef.current = manifest.datasets[scope]?.feature_count ?? 0;
+    setReady(false);
+    setSourceFeatureCount(null);
+    setRenderedFeatureCount(null);
+    const source = map.getSource(GIS_CONFIG.sourceId) as maplibregl.GeoJSONSource | undefined;
+    source?.setData(network as Parameters<maplibregl.GeoJSONSource["setData"]>[0]);
+    applyScopeCamera(map, manifest, scope, initialCamera);
+  }, [initialCamera, loaded, manifest, network, scope]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -303,6 +335,7 @@ export function GisNetworkView({
       data-bound-pipe={manifest.demo_binding.pipe_id}
       data-highlighted-pipes={highlightedPipeIds.join(",")}
       data-map-ready={ready}
+      data-map-scope={scope}
       data-source-features={sourceFeatureCount ?? ""}
       data-rendered-features={renderedFeatureCount ?? ""}
       className="relative h-[560px] w-full overflow-hidden rounded-lg border border-outline-variant"
@@ -334,7 +367,78 @@ export function GisNetworkView({
           />,
           markerEl,
         )}
+      <button
+        type="button"
+        aria-label={`Fit ${scope === "full" ? "Rayong overview" : "Map Ta Phut focus"}`}
+        onClick={() => {
+          const map = mapRef.current;
+          if (map != null) applyScopeCamera(map, manifest, scope, null);
+        }}
+        className="absolute right-2 top-2 rounded-md border border-outline-variant bg-surface-container-lowest/90 px-2 py-1 text-dense text-on-surface shadow-sm hover:border-primary"
+      >
+        Fit / Reset
+      </button>
+      <p
+        data-testid="gis-feature-status"
+        className="absolute bottom-2 left-2 rounded-md bg-surface-container-lowest/90 px-2 py-1 text-[11px] text-on-surface shadow-sm"
+      >
+        Expected {manifest.datasets[scope]?.feature_count.toLocaleString("en-US") ?? "0"} · source{" "}
+        {sourceFeatureCount?.toLocaleString("en-US") ?? "—"} · rendered{" "}
+        {renderedFeatureCount?.toLocaleString("en-US") ?? "—"}
+      </p>
     </div>
+  );
+}
+
+function readCamera(map: maplibregl.Map): GisCamera {
+  const center = map.getCenter();
+  return {
+    center: [center.lng, center.lat],
+    zoom: map.getZoom(),
+    bearing: map.getBearing(),
+    pitch: map.getPitch(),
+  };
+}
+
+/** A failed/half-created WebGL map can throw camera reads during cleanup; failure is already UI-visible. */
+function reportCamera(
+  map: maplibregl.Map,
+  scope: GisScope,
+  report: ((scope: GisScope, camera: GisCamera) => void) | undefined,
+): void {
+  if (report == null) return;
+  try {
+    report(scope, readCamera(map));
+  } catch {
+    /* half-initialized map — no trustworthy camera to retain */
+  }
+}
+
+function applyScopeCamera(
+  map: maplibregl.Map,
+  manifest: GisManifest,
+  scope: GisScope,
+  camera: GisCamera | null,
+): void {
+  if (camera != null) {
+    map.jumpTo({
+      center: [camera.center[0], camera.center[1]],
+      zoom: camera.zoom,
+      bearing: camera.bearing,
+      pitch: camera.pitch,
+    });
+    return;
+  }
+  const bounds = scopeBounds(manifest, scope);
+  if (bounds == null) return;
+  map.fitBounds(
+    [
+      [bounds[0][0], bounds[0][1]],
+      [bounds[1][0], bounds[1][1]],
+    ],
+    // Deterministic and immediate: animated low-zoom traversal can starve in-memory source
+    // readiness under software WebGL and introduces a visible camera jump.
+    { padding: GIS_CONFIG.fitPadding, animate: false },
   );
 }
 

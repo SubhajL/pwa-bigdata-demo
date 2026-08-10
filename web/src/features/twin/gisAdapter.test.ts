@@ -15,6 +15,7 @@ import {
   focusBounds,
   highlightFilter,
   highlightedPipeIds,
+  scopeBounds,
   selectedPipeFeature,
 } from "./gisAdapter";
 import type { EnergyReference, GisManifest, GisNetwork, SecResponse } from "./types";
@@ -113,6 +114,19 @@ describe("focusBounds", () => {
       },
     };
     expect(focusBounds(broken)).toBeNull();
+  });
+});
+
+describe("scopeBounds", () => {
+  it("returns independent manifest bounds for the full Rayong overview", () => {
+    expect(scopeBounds(MANIFEST, "full")).toEqual([
+      [101.1753136, 12.5924355],
+      [101.4166367, 12.8442413],
+    ]);
+  });
+
+  it("preserves the existing Map Ta Phut focus contract", () => {
+    expect(scopeBounds(MANIFEST, "map-ta-phut")).toEqual(focusBounds(MANIFEST));
   });
 });
 
