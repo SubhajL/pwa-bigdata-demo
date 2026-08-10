@@ -89,6 +89,28 @@ Audited invariants the real build reproduces: 9,273 full / 19 focus features; fu
 planar length 1,894,203.85 m; focus 11,023.95 m; full WGS84 extent ≈ 101.175–101.417 E,
 12.592–12.844 N.
 
+## Context basemaps and layer catalog
+
+The browser can place the verified PIPE RY linework over three optional online raster
+basemaps: OpenStreetMap Standard (street), Esri World Imagery (satellite), and
+OpenTopoMap (terrain). The active provider's attribution is always visible in a persistent
+map overlay outside the scrollable layer panel. Those tiles are third-party contextual reference, are not part of the
+approved PIPE RY bundle, and do not inherit its REAL/provenance status. Browser use must
+follow the providers' current terms and caching headers; automated acceptance intercepts
+the declared tile URLs and never pans or prefetches against public tile infrastructure.
+
+`Offline` is an explicit fourth choice and the automatic response to an active provider
+tile error. It makes no external tile request and retains the verified pipe linework,
+manifest-derived extents, selection, and scenario overlays. It is **not** a packaged
+street/terrain map; a true offline contextual tile set requires its own redistribution
+license, provenance record, checksummed bundle, size budget, and acceptance lifecycle.
+
+The `Rayong PIPE RY dataset extent` and `Map Ta Phut focus extent` layers are rectangles
+derived mechanically from `manifest.datasets.*.bounds_wgs84`. They describe the served
+dataset envelopes only; they are not administrative, municipal, service-area, DMA, or
+hydraulic boundaries. Pumps, tanks, valves, and service zones appear disabled as
+`No authoritative Rayong dataset` until separately approved real datasets exist.
+
 ## Official energy reference
 
 `0.54 kWh/m³` — East Water, 2025, energy per unit of water supplied for its water-grid
@@ -107,6 +129,7 @@ baseline, or an alarm threshold.
 - No customer↔pipe crosswalk; affected-customer figures remain deterministic
   simulation, labelled `SIMULATED`.
 - No SCADA/DMAMA integration; live telemetry in the twin remains `SIMULATED`.
+- No authoritative Rayong pump, tank, valve, DMA, service-zone, or administrative-boundary layer.
 - Real geometry/attributes in the GIS view do NOT imply an integrated operational GIS.
 
 ## Serve-time validation boundary (what the API guards, and what it does not)

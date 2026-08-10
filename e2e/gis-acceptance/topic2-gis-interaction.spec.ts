@@ -10,6 +10,7 @@ import {
   type GisAcceptanceCounts,
   type GisAcceptanceInput,
 } from "../lib/gisAcceptance";
+import { stubBasemapTiles } from "../lib/gisBasemap";
 import { paintedCanvasPixels } from "../lib/pngEvidence";
 
 interface Manifest {
@@ -57,6 +58,7 @@ const EMPTY_COUNTS: GisAcceptanceCounts = {
 };
 
 test("Topic 2 GIS interaction and performance acceptance", async ({ page }) => {
+  const requestedBasemapHosts = await stubBasemapTiles(page);
   const sha = requiredEnv("GIS_ACCEPTANCE_SHA");
   const approvedBundle = requiredEnv("GIS_APPROVED_BUNDLE_SHA256");
   const archivePath = resolve(requiredEnv("GIS_ACCEPTANCE_OUT"));
@@ -87,6 +89,9 @@ test("Topic 2 GIS interaction and performance acceptance", async ({ page }) => {
     const view = page.getByTestId("gis-network-view");
     const canvas = view.locator("canvas");
     await expect(view).toHaveAttribute("data-map-ready", "true", { timeout: 30_000 });
+    await expect(view).toHaveAttribute("data-basemap", "street");
+    await expect(page.getByRole("link", { name: /OpenStreetMap contributors/ })).toBeVisible();
+    await expect.poll(() => requestedBasemapHosts.has("tile.openstreetmap.org")).toBe(true);
     await expect(view).toHaveAttribute("data-map-scope", "map-ta-phut");
     await expect(view).toHaveAttribute("data-source-payload-rows", "19");
     await expect(view).toHaveAttribute("data-rendered-features", "19");

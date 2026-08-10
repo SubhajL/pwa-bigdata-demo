@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
 import { API_BASE, WEB_BASE, apiJson, postScenario } from "../lib/api";
+import { GIS_BASEMAP_HOSTS, stubBasemapTiles } from "../lib/gisBasemap";
 import { paintedCanvasPixels } from "../lib/pngEvidence";
 
 // Topic ๒ realism — the Rayong pipe-GIS view (PR-H, criteria 2.1–2.5 realism).
@@ -35,9 +36,11 @@ test.beforeAll(async () => {
   manifestStatus = response.status;
 });
 
-async function openGisTab(page: Page): Promise<void> {
+async function openGisTab(page: Page): Promise<Set<string>> {
+  const requestedBasemapHosts = await stubBasemapTiles(page);
   await page.goto("/operations");
   await page.getByRole("tab", { name: /แผนที่ GIS มาบตาพุด/ }).click();
+  return requestedBasemapHosts;
 }
 
 async function stubRendererFixture(page: Page): Promise<void> {
@@ -123,12 +126,11 @@ async function stubRendererFixture(page: Page): Promise<void> {
   );
 }
 
-test("GIS runtime NEVER touches the private source path or any external host", async ({ page, baseURL }) => {
-  // Runs in BOTH modes: the only legitimate hosts are the web app's and the API's —
-  // no OneDrive path, no tile CDN, nothing external. The allowlist derives from the
-  // harness's own WEB_BASE/API_BASE so a remote-host run cannot false-flag itself.
+test("GIS runtime touches only declared basemap providers and never the private source", async ({ page, baseURL }) => {
+  // Provider requests are intercepted before navigation so CI does not drive public tile
+  // infrastructure. The request event still proves production URL/host wiring.
   const allowedHosts = new Set(
-    [baseURL ?? WEB_BASE, API_BASE].map((base) => new URL(base).host),
+    [...[baseURL ?? WEB_BASE, API_BASE].map((base) => new URL(base).host), ...GIS_BASEMAP_HOSTS],
   );
   const offenders: string[] = [];
   page.on("request", (request) => {
@@ -136,7 +138,7 @@ test("GIS runtime NEVER touches the private source path or any external host", a
     if (/onedrive|cloudstorage|shp[ %+]?pipe|pipe[ %+]?ry\.shp/i.test(url)) offenders.push(url);
     if (/^https?:\/\//.test(url) && !allowedHosts.has(new URL(url).host)) offenders.push(url);
   });
-  await openGisTab(page);
+  const requestedBasemapHosts = await openGisTab(page);
   const view = page.getByTestId("gis-network-view");
   const notice = page.getByTestId("gis-availability");
   await expect(view.or(notice)).toBeVisible();
@@ -145,6 +147,7 @@ test("GIS runtime NEVER touches the private source path or any external host", a
     // its request during load, so asserting before readiness would race it.
     await expect(view).toHaveAttribute("data-map-ready", "true", { timeout: 20_000 });
     await page.waitForTimeout(750);
+    expect(requestedBasemapHosts.has("tile.openstreetmap.org")).toBe(true);
   }
   expect(offenders).toEqual([]);
 });
@@ -184,6 +187,17 @@ test("renderer regression — a browser-queryable pipe is required for readiness
   // background-coloured line. Read the compositor's WebGL buffer and require a material
   // number of pixels to differ from the blank corner colour.
   await expect.poll(() => paintedCanvasPixels(page)).toBeGreaterThan(50);
+  await expect(view).toHaveAttribute("data-basemap", "street");
+  await expect(page.getByRole("radio", { name: "Street" })).toBeChecked();
+  await expect(page.getByRole("link", { name: /OpenStreetMap contributors/ })).toBeVisible();
+  for (const layer of ["Pumps", "Tanks", "Valves", "Service zones"]) {
+    await expect(page.getByRole("checkbox", { name: new RegExp(layer) })).toBeDisabled();
+  }
+  await page.getByRole("radio", { name: "Satellite" }).click();
+  await expect(view).toHaveAttribute("data-basemap", "satellite");
+  await expect(page.getByRole("link", { name: /Source: Esri/ })).toBeVisible();
+  await page.getByRole("radio", { name: "Offline" }).click();
+  await expect(view).toHaveAttribute("data-basemap", "offline");
 });
 
 test.describe("real-bundle proofs (PIPE_GIS_ENABLED=1)", () => {
@@ -330,11 +344,13 @@ test.describe("real-bundle proofs (PIPE_GIS_ENABLED=1)", () => {
 
   test("2.5 — the marker opens the bound pipe's REAL attributes with the simulated pairing declared", async ({ page }) => {
     await openGisTab(page);
-    await expect(page.getByTestId("gis-network-view")).toBeVisible();
+    const view = page.getByTestId("gis-network-view");
+    await expect(view).toBeVisible();
     await page.getByTestId("gis-device-marker").click();
     const details = page.getByTestId("gis-pipe-details");
     await expect(details).toContainText("ข้อมูลจริง");
     const bound = await page.getByTestId("gis-network-view").getAttribute("data-bound-pipe");
+    await expect(view).toHaveAttribute("data-selected-pipe", bound ?? "!");
     await expect(details.getByTestId("gis-pipe-pipe-id")).toContainText(bound ?? "!");
     await expect(details).toContainText("การจับคู่จำลอง");
   });
