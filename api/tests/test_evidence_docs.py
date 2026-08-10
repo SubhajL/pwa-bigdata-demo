@@ -212,6 +212,110 @@ def test_runbook_requires_full_artifact_digest_comparison() -> None:
     assert "64" in row.group(0), "the runbook no longer requires all digest characters"
 
 
+def test_runbook_has_a_complete_operator_playbook_for_every_scored_item() -> None:
+    """Every rubric row must be independently executable and judge-verifiable.
+
+    The quick-reference tables are useful during a rehearsed demo, but they are too terse to be
+    the sole handoff to a second operator. Pin the detailed playbook contract so future edits cannot
+    silently drop prerequisites, failure predicates, recovery, retained evidence, or hostile review.
+    """
+    runbook = _read(RUNBOOK)
+    points = {
+        "1.1": 5,
+        "1.2": 5,
+        "1.3": 5,
+        "1.4": 10,
+        "1.5": 10,
+        "2.1": 5,
+        "2.2": 5,
+        "2.3": 10,
+        "2.4": 10,
+        "2.5": 5,
+        "3.1": 5,
+        "3.2": 5,
+        "3.3": 5,
+        "3.4": 5,
+        "3.5": 5,
+        "3.6": 5,
+    }
+    required_fields = (
+        "Prerequisites",
+        "Operator steps",
+        "Narration",
+        "Visible proof",
+        "Pass",
+        "Fail",
+        "Reset / recovery",
+        "Evidence to retain",
+        "Common failure modes",
+        "Hostile-judge challenge",
+    )
+    hostile_protocol_heading = "\n## Hostile second-operator rehearsal protocol"
+
+    headings = re.findall(
+        r"^### Playbook (\d\.\d) — .* \((\d+) pts\)$", runbook, re.M
+    )
+    assert headings == [(item, str(score)) for item, score in points.items()], (
+        "docs/demo-runbook.md must contain one ordered detailed playbook heading for every "
+        "criterion with the exact point value"
+    )
+    assert sum(int(score) for _, score in headings) == 100
+
+    for index, item in enumerate(points):
+        start = runbook.index(f"### Playbook {item} —")
+        next_items = list(points)[index + 1 :]
+        end = (
+            runbook.index(f"### Playbook {next_items[0]} —", start)
+            if next_items
+            else runbook.index(hostile_protocol_heading, start)
+        )
+        section = runbook[start:end]
+        for field in required_fields:
+            assert f"**{field}**" in section, f"playbook {item} omits the {field!r} field"
+
+    # Criterion-specific honesty rails that a generic template cannot guarantee.
+    criterion_requirements = {
+        "1.2": ("stop mosquitto", "corroboration only", "30.000"),
+        "1.3": ("literal Chrome DevTools", "not a substitute", "Cookie"),
+        "1.5": ("one bad MQTT", "normal simulator", "exactly 1"),
+        "2.3": ("source='DEMO'", "do not traverse MQTT", "kWh/m³"),
+        "2.4": ("SIMULATED IMPACT", "200", "source='DEMO'"),
+        "3.1": ("all 64", "sha256sum", "model.pkl"),
+        "3.3": ("30.000", "same loaded", "source='DEMO'"),
+        "3.4": ("Swagger", "database", "marker", "preauthorized disposable"),
+        "3.6": ("Vibration", "Bearing Temp", "different TOP"),
+    }
+    item_order = list(points)
+    for item, phrases in criterion_requirements.items():
+        index = item_order.index(item)
+        start = runbook.index(f"### Playbook {item} —")
+        end = (
+            runbook.index(f"### Playbook {item_order[index + 1]} —", start)
+            if index + 1 < len(item_order)
+            else runbook.index(hostile_protocol_heading, start)
+        )
+        section = runbook[start:end]
+        for phrase in phrases:
+            assert phrase in section, f"playbook {item} omits honesty/proof phrase {phrase!r}"
+
+    hostile_protocol = runbook[
+        runbook.index(hostile_protocol_heading) : runbook.index(
+            "\n---\n\n## Automated verification"
+        )
+    ]
+    for phrase in (
+        "must not be a developer",
+        "Candidate developers must be absent and unreachable",
+        "Execute every criterion 1.1–3.6",
+        "developer_interventions: 0",
+        "operator_name_and_signature",
+        "observer_name_and_signature",
+        "source_clean_and_same_sha_before_after",
+        "overall_result: PASS/FAIL",
+    ):
+        assert phrase in hostile_protocol, f"hostile rehearsal protocol omits {phrase!r}"
+
+
 def test_runbook_describes_fail_closed_v2_acceptance() -> None:
     """Gate A1 instructions must match the source/compose/cold contract literally."""
     runbook = _read(RUNBOOK)
