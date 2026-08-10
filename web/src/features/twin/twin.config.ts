@@ -12,8 +12,9 @@ export const TWIN_CONFIG = {
   /** The socket path, resolved via wsUrl(APP_CONFIG.wsTwin). Not a second literal. */
   wsPath: APP_CONFIG.wsTwin,
 
-  /** Schematic coordinate space (matches the seed's 0..1000 x 0..400 layout). */
-  viewBox: { x: 0, y: 0, width: 1000, height: 400 },
+  /** Content-fit padding and the responsive SVG panel's matching 2:1 camera ratio. */
+  fitPadding: 110,
+  fitAspectRatio: 2,
   /** Zoom multiplier per button press and the scale bounds relative to the base viewBox. */
   zoomStep: 0.8,
   minScale: 0.25,

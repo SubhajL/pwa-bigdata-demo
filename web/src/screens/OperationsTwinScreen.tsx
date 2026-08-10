@@ -135,6 +135,17 @@ export function OperationsTwinScreen(): JSX.Element {
         if (cancelled) return;
         setTopology(topo);
         setBands(band);
+        setSelected((current) => {
+          if (current != null && topo.devices.some((device) => device.asset_id === current)) {
+            return current;
+          }
+          return (
+            topo.devices.find((device) => device.asset_id === "P-2")?.asset_id ??
+            topo.devices.find((device) => device.kind === "pump")?.asset_id ??
+            topo.devices[0]?.asset_id ??
+            null
+          );
+        });
         setLoadError(null);
       } catch {
         if (!cancelled) setLoadError("ไม่สามารถโหลดแผนผังได้");

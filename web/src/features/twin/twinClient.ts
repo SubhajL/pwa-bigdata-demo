@@ -141,6 +141,38 @@ export interface ViewBox {
   readonly height: number;
 }
 
+/** Fit all topology geometry into a padded camera with a fixed panel aspect ratio. */
+export function fitTopologyViewBox(
+  topology: TwinTopology,
+  padding: number,
+  aspectRatio: number,
+): ViewBox {
+  const points = [
+    ...topology.nodes.map(({ x, y }) => ({ x, y })),
+    ...topology.devices.map(({ x, y }) => ({ x, y })),
+    ...topology.pipes.flatMap(({ x1, y1, x2, y2 }) => [
+      { x: x1, y: y1 },
+      { x: x2, y: y2 },
+    ]),
+  ];
+  if (points.length === 0 || !Number.isFinite(aspectRatio) || aspectRatio <= 0) {
+    return { x: 0, y: 0, width: 1000, height: 400 };
+  }
+  const xs = points.map(({ x }) => x);
+  const ys = points.map(({ y }) => y);
+  const minX = Math.min(...xs) - padding;
+  const maxX = Math.max(...xs) + padding;
+  const minY = Math.min(...ys) - padding;
+  const maxY = Math.max(...ys) + padding;
+  let width = Math.max(1, maxX - minX);
+  let height = Math.max(1, maxY - minY);
+  const centerX = (minX + maxX) / 2;
+  const centerY = (minY + maxY) / 2;
+  if (width / height > aspectRatio) height = width / aspectRatio;
+  else width = height * aspectRatio;
+  return { x: centerX - width / 2, y: centerY - height / 2, width, height };
+}
+
 /**
  * Zoom `current` by `factor` about its centre, clamped so the width stays within
  * `[minScale, maxScale] × base.width`. A factor < 1 zooms in (smaller viewBox), > 1 zooms out.

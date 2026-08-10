@@ -74,8 +74,8 @@ vi.mock("maplibre-gl", () => {
 
 const TOPOLOGY: TwinTopology = {
   nodes: [
-    { node: "P-2", x: 240, y: 200 },
-    { node: "tank", x: 440, y: 200 },
+    { node: "P-2", x: 240, y: 200, kind: "device", label: "P-2" },
+    { node: "tank", x: 440, y: 200, kind: "tank", label: "ถังพักน้ำ · Tank" },
   ],
   pipes: [
     {
@@ -386,6 +386,8 @@ describe("OperationsTwinScreen GIS view", () => {
     stubFetch({ gate });
     render(<OperationsTwinScreen />);
     await waitFor(() => expect(screen.getByRole("tablist")).toBeInTheDocument());
+    fireEvent.click(screen.getByRole("button", { name: /Pump · P-9/ }));
+    await waitFor(() => expect(screen.getByTestId("sec-card")).toHaveTextContent("P-9"));
     fireEvent.click(screen.getByRole("tab", { name: /แผนที่ GIS มาบตาพุด/ }));
     fireEvent.click(screen.getByRole("tab", { name: /แผนผังกระบวนการ/ }));
     release();
@@ -393,8 +395,8 @@ describe("OperationsTwinScreen GIS view", () => {
       await Promise.resolve();
       await new Promise((resolve) => setTimeout(resolve, 20));
     });
-    // Had the late continuation snapped selection to P-2, the SEC card would render.
-    expect(screen.queryByText(/อัตราการใช้พลังงานจำเพาะ · P-2/)).toBeNull();
+    // Had the late continuation snapped selection to P-2, this would no longer show P-9.
+    expect(screen.getByTestId("sec-card")).toHaveTextContent("P-9");
     expect(
       screen.getByRole("tab", { name: /แผนผังกระบวนการ/ }),
     ).toHaveAttribute("aria-selected", "true");

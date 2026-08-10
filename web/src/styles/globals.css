@@ -141,6 +141,17 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
+@keyframes twin-flow-travel {
+  to {
+    stroke-dashoffset: -40;
+  }
+}
+
+.twin-flow-cue {
+  stroke-dasharray: 8 12;
+  animation: twin-flow-travel 1.4s linear infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   /* Zeroes BOTH transition and animation. A block that names only one leaves half the
    * motion alive, which is the failure tokens.test.ts checks for. */

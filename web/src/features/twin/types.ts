@@ -16,11 +16,14 @@ export type Signal =
   | "bearing_temp_c";
 
 export type DeviceKind = "pump" | "motor" | "valve" | "sensor";
+export type ProcessNodeKind = "intake" | "tank" | "service-zone" | "device" | "junction";
 
 export interface TwinNode {
   readonly node: string;
   readonly x: number;
   readonly y: number;
+  readonly kind: ProcessNodeKind;
+  readonly label: string;
 }
 
 export interface TwinPipe {

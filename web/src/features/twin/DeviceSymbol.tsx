@@ -18,6 +18,13 @@ const STROKE: Readonly<Record<StatusKind, string>> = {
   nodata: "stroke-status-nodata",
 };
 
+const KIND_LABEL: Readonly<Record<TwinDeviceView["kind"], string>> = {
+  pump: "ปั๊ม · Pump",
+  motor: "มอเตอร์ · Motor",
+  valve: "วาล์ว · Valve",
+  sensor: "เซนเซอร์ · Sensor",
+};
+
 /** A per-status symbol shape, so status reads without colour. `data-symbol` lets tests prove
  *  the shapes differ across statuses. */
 function shapeFor(status: StatusKind, x: number, y: number): JSX.Element {
@@ -41,7 +48,8 @@ export interface DeviceSymbolProps {
 }
 
 export function DeviceSymbol({ device, status, selected, onSelect }: DeviceSymbolProps): JSX.Element {
-  const label = `${device.asset_id} · สถานะ${STATUS_LABEL_TH[status]}`;
+  const equipment = `${KIND_LABEL[device.kind]} · ${device.asset_id}`;
+  const label = `${equipment} · สถานะ${STATUS_LABEL_TH[status]}`;
   return (
     <g
       role="button"
@@ -64,11 +72,11 @@ export function DeviceSymbol({ device, status, selected, onSelect }: DeviceSymbo
       {shapeFor(status, device.x, device.y)}
       <text
         x={device.x}
-        y={device.y + 32}
+        y={device.y + 36}
         textAnchor="middle"
         className="fill-on-surface-variant stroke-none text-[13px]"
       >
-        {device.asset_id}
+        {equipment}
       </text>
     </g>
   );

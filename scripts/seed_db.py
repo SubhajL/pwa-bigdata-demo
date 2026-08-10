@@ -75,17 +75,18 @@ def device_rows(devices: list[Device] | None = None) -> list[tuple[object, ...]]
 #: rather than in the component is what lets `ProcessSchematic` be data-driven — CLAUDE.md
 #: forbids a component that bakes in its own values.
 NODE_LAYOUT: dict[str, tuple[float, float]] = {
-    "intake": (60.0, 200.0),
+    "intake": (80.0, 200.0),
     # The pump's node id is its asset_id EXACTLY. Before slice S4a this was "P2" while the
     # roster published "P-2", so every device->topology join returned nothing and no device
     # could be placed on the schematic. The module docstring said "P-2" all along; the code
     # did not. `test_topology.py::test_every_device_node_exists_in_the_pipe_graph` now fails
     # if they ever diverge again.
-    "P-2": (240.0, 200.0),
-    "tank": (440.0, 200.0),
-    "V-9": (620.0, 200.0),
-    "n1": (800.0, 130.0),
-    "n2": (940.0, 130.0),
+    # P-2 is the incident-demonstration focal point in the 0..1000 schematic space.
+    "P-2": (500.0, 200.0),
+    "tank": (660.0, 200.0),
+    "V-9": (760.0, 200.0),
+    "n1": (860.0, 100.0),
+    "n2": (940.0, 300.0),
 }
 
 #: Edges written by a PREVIOUS version of this seed that the current line no longer

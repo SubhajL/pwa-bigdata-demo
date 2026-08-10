@@ -22,6 +22,7 @@ from .models import (
     ImpactResponse,
     ImpactZoneCollection,
     ImpactZoneFeature,
+    ProcessNodeKind,
     TwinDeviceView,
     TwinNode,
     TwinPipe,
@@ -33,6 +34,22 @@ from .models import (
 #: second, independent bound so a pathological seed cannot make one request walk a huge
 #: graph while holding a pool connection.
 MAX_TRAVERSAL_DEPTH = 64
+
+# Presentation semantics for the seed-owned SIMULATED process graph. Unknown/operator-added
+# nodes remain visible as honest generic junctions; the API never guesses equipment semantics.
+NODE_PRESENTATION: dict[str, tuple[ProcessNodeKind, str]] = {
+    "intake": ("intake", "จุดรับน้ำ · Intake"),
+    "P-2": ("device", "P-2"),
+    "tank": ("tank", "ถังพักน้ำ · Tank"),
+    "V-9": ("device", "V-9"),
+    "n1": ("service-zone", "เขตจ่ายน้ำ · Service zone 1"),
+    "n2": ("service-zone", "เขตจ่ายน้ำ · Service zone 2"),
+}
+
+
+def _present_node(node: str, x: float, y: float) -> TwinNode:
+    kind, label = NODE_PRESENTATION.get(node, ("junction", node))
+    return TwinNode(node=node, x=x, y=y, kind=kind, label=label)
 
 
 def load_topology(pool: ConnectionPool) -> TwinTopology:
@@ -68,7 +85,7 @@ def load_topology(pool: ConnectionPool) -> TwinTopology:
             ") AS nodes"
         )
         node_rows = cur.fetchall()
-        nodes = [TwinNode(node=row[0], x=float(row[1]), y=float(row[2])) for row in node_rows]
+        nodes = [_present_node(row[0], float(row[1]), float(row[2])) for row in node_rows]
 
         # Pipes: all edges.
         cur.execute(

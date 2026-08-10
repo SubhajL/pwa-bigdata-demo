@@ -13,6 +13,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { StatusKind } from "@/components/StatusChip";
 
 import { ProcessSchematic } from "./ProcessSchematic";
+import { TWIN_CONFIG } from "./twin.config";
+import { fitTopologyViewBox } from "./twinClient";
 import type { TwinTopology } from "./types";
 
 afterEach(cleanup);
@@ -20,8 +22,8 @@ afterEach(cleanup);
 function topo(over: Partial<TwinTopology> = {}): TwinTopology {
   return {
     nodes: [
-      { node: "a", x: 60, y: 200 },
-      { node: "b", x: 440, y: 200 },
+      { node: "a", x: 60, y: 200, kind: "junction", label: "a" },
+      { node: "b", x: 440, y: 200, kind: "junction", label: "b" },
     ],
     pipes: [{ pipe_id: "P", from_node: "a", to_node: "b", dma: "DMA-03", x1: 60, y1: 200, x2: 440, y2: 200 }],
     devices: [
@@ -46,32 +48,54 @@ function renderSchematic(t: TwinTopology, statusOf: (a: string) => StatusKind = 
 
 describe("R1 — vector SVG with viewBox zoom", () => {
   it("renders an inline <svg> with a viewBox and no raster image", () => {
-    const { container } = renderSchematic(topo());
+    const topology = topo();
+    const { container } = renderSchematic(topology);
     const svg = screen.getByTestId("twin-schematic");
     expect(svg.tagName.toLowerCase()).toBe("svg");
-    expect(svg.getAttribute("viewBox")).toBe("0 0 1000 400");
+    const fitted = fitTopologyViewBox(
+      topology,
+      TWIN_CONFIG.fitPadding,
+      TWIN_CONFIG.fitAspectRatio,
+    );
+    expect(svg.getAttribute("viewBox")).toBe(
+      `${fitted.x} ${fitted.y} ${fitted.width} ${fitted.height}`,
+    );
     expect(container.querySelector("image")).toBeNull(); // no SVG <image> raster
     expect(container.querySelector("img")).toBeNull();
   });
 
   it("zoom-in shrinks the viewBox about the centre; width/height attrs unchanged", () => {
-    renderSchematic(topo());
+    const topology = topo();
+    renderSchematic(topology);
     const svg = screen.getByTestId("twin-schematic");
+    const fitted = fitTopologyViewBox(
+      topology,
+      TWIN_CONFIG.fitPadding,
+      TWIN_CONFIG.fitAspectRatio,
+    );
     const before = svg.getAttribute("width");
     fireEvent.click(screen.getByRole("button", { name: "ขยายเข้า" }));
     const [x, y, w, h] = svg.getAttribute("viewBox")!.split(" ").map(Number);
-    expect(w).toBeCloseTo(800); // 1000 * 0.8
-    expect(h).toBeCloseTo(320);
-    expect(x + w / 2).toBeCloseTo(500); // centre invariant
-    expect(y + h / 2).toBeCloseTo(200);
+    expect(w).toBeCloseTo(fitted.width * 0.8);
+    expect(h).toBeCloseTo(fitted.height * 0.8);
+    expect(x + w / 2).toBeCloseTo(fitted.x + fitted.width / 2);
+    expect(y + h / 2).toBeCloseTo(fitted.y + fitted.height / 2);
     expect(svg.getAttribute("width")).toBe(before); // the element size never changes
   });
 
   it("reset restores the base viewBox", () => {
-    renderSchematic(topo());
+    const topology = topo();
+    renderSchematic(topology);
     fireEvent.click(screen.getByRole("button", { name: "ขยายเข้า" }));
     fireEvent.click(screen.getByRole("button", { name: "รีเซ็ตมุมมอง" }));
-    expect(screen.getByTestId("twin-schematic").getAttribute("viewBox")).toBe("0 0 1000 400");
+    const fitted = fitTopologyViewBox(
+      topology,
+      TWIN_CONFIG.fitPadding,
+      TWIN_CONFIG.fitAspectRatio,
+    );
+    expect(screen.getByTestId("twin-schematic").getAttribute("viewBox")).toBe(
+      `${fitted.x} ${fitted.y} ${fitted.width} ${fitted.height}`,
+    );
   });
 });
 

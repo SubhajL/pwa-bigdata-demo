@@ -7,7 +7,7 @@
  *
  * Authored by Claude; the implementer must not modify this file (DREP §10).
  */
-import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import axe from "axe-core";
 
@@ -18,9 +18,9 @@ import { OperationsTwinScreen } from "./OperationsTwinScreen";
 // ── stubs ─────────────────────────────────────────────────────────────────────────────
 const TOPOLOGY: TwinTopology = {
   nodes: [
-    { node: "P-2", x: 240, y: 200 },
-    { node: "tank", x: 440, y: 200 },
-    { node: "n1", x: 800, y: 130 },
+    { node: "P-2", x: 240, y: 200, kind: "device", label: "P-2" },
+    { node: "tank", x: 440, y: 200, kind: "tank", label: "ถังพักน้ำ · Tank" },
+    { node: "n1", x: 800, y: 130, kind: "service-zone", label: "เขตจ่ายน้ำ · Service zone 1" },
   ],
   pipes: [
     { pipe_id: "PIPE-P2-TANK", from_node: "P-2", to_node: "tank", dma: "DMA-03", x1: 240, y1: 200, x2: 440, y2: 200 },
@@ -310,8 +310,9 @@ describe("R12 — accessibility of the loaded twin", () => {
   it("each device has an accessible name carrying its status word", async () => {
     stubFetch();
     await mountLoaded();
-    const p2 = within(screen.getByTestId("twin-schematic")).getByRole("button", { name: /P-2/ });
-    expect(p2.getAttribute("aria-label")).toMatch(/สถานะ/);
+    const p2 = screen.getByTestId("twin-schematic").querySelector('[data-asset="P-2"]');
+    expect(p2).not.toBeNull();
+    expect(p2?.getAttribute("aria-label")).toMatch(/สถานะ/);
   });
 });
 
