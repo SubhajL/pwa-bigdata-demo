@@ -933,9 +933,34 @@ EVIDENCE_DIR=/absolute/path/outside/worktree make demo-acceptance-3x
 EVIDENCE_DIR=/absolute/path/outside/worktree \
   ITEM13_EVIDENCE_MANIFEST=/absolute/path/outside/worktree/item13-...-manifest.json \
   make demo-rehearsal
+EVIDENCE_DIR=/absolute/path/outside/worktree \
+  PIPE_GIS_ENABLED=1 \
+  PIPE_GIS_APPROVED_SOURCE_FINGERPRINT=<approved-source-sha256> \
+  PIPE_GIS_APPROVED_BUNDLE_SHA256=<approved-bundle-sha256> \
+  CONFIRM_GIS_EVIDENCE_RETENTION=1 \
+  make demo-gis-acceptance
 # Separate destructive authorization only:
 EVIDENCE_DIR=/absolute/path/outside/worktree make demo-e2e-cold CONFIRM_VOLUME_RESET=1
 ```
+
+`demo-gis-acceptance` is the warm, GIS-enabled browser gate. It proves wheel zoom, drag pan,
+configured zoom bounds, fit/reset, twenty repeated zoom/pan cycles, 1280×720 and 1920×1080
+resizes, focus-first loading, the 19/9,273 source-loaded GeoJSON payload-row counts, non-blank
+rendering, independent focus
+and overview cameras, and the complete P-2 drop → highlighted pipe → dashed low-pressure area →
+200 affected customers → recovery journey while zoomed and panned. The same Canvas element and
+camera must survive live updates. Console, page, and WebGL errors revoke acceptance.
+
+The resulting `demo-gis-acceptance/v2` JSON retains raw timing samples, the presentation-machine
+browser/hardware metadata, the agreed 2,000/100/50 ms budgets, trusted source snapshots, runtime
+source/bundle approvals, and SHA-256 records for an always-on Playwright trace and video. Evidence
+must be written outside the clean exact-`origin/main` worktree. `CONFIRM_GIS_EVIDENCE_RETENTION=1`
+acknowledges that those recordings will be retained; review the external artifacts under the
+organization’s evidence-handling policy before sharing them. This warm gate never resets volumes.
+Input-to-next-paint is measured conservatively from the captured wheel/pointer input until a task
+scheduled from the next animation frame, which runs after that frame’s paint opportunity; raw
+samples remain in the archive so reviewers can audit the p95 calculation. A sibling `SHA256SUMS`
+file binds the finalized v2 JSON, trace, video, and supporting files.
 
 Production acceptance refreshes `origin/main` itself and refuses before any reset, score gate, or
 manifest unless the checkout is clean, **HEAD == origin/main**, and `EVIDENCE_DIR` resolves

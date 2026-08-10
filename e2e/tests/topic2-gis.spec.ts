@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
-import { inflateSync } from "node:zlib";
 
 import { API_BASE, WEB_BASE, apiJson, postScenario } from "../lib/api";
+import { paintedCanvasPixels } from "../lib/pngEvidence";
 
 // Topic ๒ realism — the Rayong pipe-GIS view (PR-H, criteria 2.1–2.5 realism).
 //
@@ -123,80 +123,6 @@ async function stubRendererFixture(page: Page): Promise<void> {
   );
 }
 
-async function paintedCanvasPixels(page: Page): Promise<number> {
-  const png = await page.getByTestId("gis-network-view").locator("canvas").screenshot();
-  return countPngPixelsDifferentFromCorner(png);
-}
-
-function countPngPixelsDifferentFromCorner(png: Buffer): number {
-  let offset = 8;
-  let width = 0;
-  let height = 0;
-  let bytesPerPixel = 0;
-  const compressed: Buffer[] = [];
-  while (offset < png.length) {
-    const length = png.readUInt32BE(offset);
-    const type = png.toString("ascii", offset + 4, offset + 8);
-    const body = png.subarray(offset + 8, offset + 8 + length);
-    if (type === "IHDR") {
-      width = body.readUInt32BE(0);
-      height = body.readUInt32BE(4);
-      if (body[8] !== 8 || (body[9] !== 6 && body[9] !== 2)) return 0;
-      bytesPerPixel = body[9] === 6 ? 4 : 3;
-    } else if (type === "IDAT") {
-      compressed.push(body);
-    }
-    offset += length + 12;
-  }
-  const encoded = inflateSync(Buffer.concat(compressed));
-  const stride = width * bytesPerPixel;
-  const pixels = Buffer.alloc(stride * height);
-  let input = 0;
-  for (let row = 0; row < height; row += 1) {
-    const filter = encoded[input];
-    input += 1;
-    const rowStart = row * stride;
-    for (let column = 0; column < stride; column += 1) {
-      const raw = encoded[input + column];
-      const left = column >= bytesPerPixel ? pixels[rowStart + column - bytesPerPixel] : 0;
-      const above = row > 0 ? pixels[rowStart + column - stride] : 0;
-      const upperLeft =
-        row > 0 && column >= bytesPerPixel
-          ? pixels[rowStart + column - stride - bytesPerPixel]
-          : 0;
-      const predictor =
-        filter === 0 ? 0
-        : filter === 1 ? left
-        : filter === 2 ? above
-        : filter === 3 ? Math.floor((left + above) / 2)
-        : filter === 4 ? paeth(left, above, upperLeft)
-        : Number.NaN;
-      if (!Number.isFinite(predictor)) return 0;
-      pixels[rowStart + column] = (raw + predictor) & 0xff;
-    }
-    input += stride;
-  }
-  const reference = pixels.subarray(0, bytesPerPixel);
-  let different = 0;
-  for (let pixel = 0; pixel < pixels.length; pixel += bytesPerPixel) {
-    let distance = 0;
-    for (let channel = 0; channel < bytesPerPixel; channel += 1) {
-      distance += Math.abs(pixels[pixel + channel] - reference[channel]);
-    }
-    if (distance > 8) different += 1;
-  }
-  return different;
-}
-
-function paeth(left: number, above: number, upperLeft: number): number {
-  const estimate = left + above - upperLeft;
-  const leftDistance = Math.abs(estimate - left);
-  const aboveDistance = Math.abs(estimate - above);
-  const upperLeftDistance = Math.abs(estimate - upperLeft);
-  if (leftDistance <= aboveDistance && leftDistance <= upperLeftDistance) return left;
-  return aboveDistance <= upperLeftDistance ? above : upperLeft;
-}
-
 test("GIS runtime NEVER touches the private source path or any external host", async ({ page, baseURL }) => {
   // Runs in BOTH modes: the only legitimate hosts are the web app's and the API's —
   // no OneDrive path, no tile CDN, nothing external. The allowlist derives from the
@@ -251,7 +177,7 @@ test("renderer regression — a browser-queryable pipe is required for readiness
   await openGisTab(page);
   const view = page.getByTestId("gis-network-view");
   await expect(view).toHaveAttribute("data-map-ready", "true", { timeout: 20_000 });
-  await expect(view).toHaveAttribute("data-source-features", "19");
+  await expect(view).toHaveAttribute("data-source-payload-rows", "19");
   await expect(view).toHaveAttribute("data-rendered-features", "19");
   await expect(view.locator("canvas")).toBeVisible();
   // Literal paint proof: queryRenderedFeatures can still return a transparent or
@@ -279,12 +205,11 @@ test.describe("real-bundle proofs (PIPE_GIS_ENABLED=1)", () => {
     await expect(view).toHaveAttribute("data-map-ready", "true", { timeout: 20_000 });
     await expect(view.locator("canvas")).toBeVisible();
     expect(await view.locator("img").count()).toBe(0);
-    // Source-ingestion proof (PR-R3 finding 6): the number of DISTINCT real pipes MapLibre
-    // actually parsed into its source must equal the manifest's audited focus count —
-    // proving the 19 features reached the map's source, not merely that a canvas exists.
-    // (This certifies ingestion, not painting; the non-zero line width is unit-asserted.)
+    // Source-loaded payload proof: the audited GeoJSON row count is published only after
+    // MapLibre's source-loaded signal. It deliberately does not claim engine-level ingestion
+    // or painting; the rendered-feature and framebuffer checks cover those separate layers.
     await expect(view).toHaveAttribute(
-      "data-source-features",
+      "data-source-payload-rows",
       String(manifest.datasets["map-ta-phut"].feature_count),
       { timeout: 20_000 },
     );
@@ -327,7 +252,7 @@ test.describe("real-bundle proofs (PIPE_GIS_ENABLED=1)", () => {
 
     await page.getByRole("button", { name: /Rayong overview · 9,273 pipes/ }).click();
     await expect(view).toHaveAttribute("data-map-scope", "full", { timeout: 30_000 });
-    await expect(view).toHaveAttribute("data-source-features", "9273", { timeout: 30_000 });
+    await expect(view).toHaveAttribute("data-source-payload-rows", "9273", { timeout: 30_000 });
     await expect.poll(async () => Number(await view.getAttribute("data-rendered-features"))).toBeGreaterThan(0);
     await expect(page.getByTestId("gis-feature-status")).toContainText("9,273");
     await expect(view.locator("canvas")).toHaveAttribute(

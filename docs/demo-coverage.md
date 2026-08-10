@@ -11,7 +11,7 @@ Honest status of the scored 100-point demo. Read with `POC_SPEC.md` §4A (the ru
 
 **Refreshed 2026-08-08 (closure).** The three demo topics are on screen (topic ๒ = PR-7,
 topic ๑ = PR-8, topic ๓ = PR-9), and all 16 scored items have implementation paths connected to
-their runtime entry points: **16/16 built and wired**. The current warm Playwright suite (36 specs
+their runtime entry points: **16/16 built and wired**. The current warm Playwright suite (37 specs
 including the demo-director transitions and the PR-J click-to-200 journey; the six
 `PIPE_GIS_ENABLED`-gated proofs in `topic2-gis.spec.ts` — the four real-geometry proofs plus two
 PR-J GIS-view checks — self-skip while GIS is off — PR-H lands dark) protects the strongest live paths, including the timed

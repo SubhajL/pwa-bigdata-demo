@@ -6,7 +6,7 @@ COMPOSE_PROJECT_NAME ?= pwa-demo
 export COMPOSE_FILE_PATH COMPOSE_PROJECT_NAME
 COMPOSE := docker compose --file $(COMPOSE_FILE_PATH) --project-name $(COMPOSE_PROJECT_NAME)
 
-.PHONY: help demo-up demo-down demo-poc demo-preflight demo-reconnect demo-scenario e2e-setup demo-e2e demo-acceptance-3x demo-verify-item13-evidence demo-rehearsal demo-e2e-cold gis-build
+.PHONY: help demo-up demo-down demo-poc demo-preflight demo-reconnect demo-scenario e2e-setup demo-e2e demo-acceptance-3x demo-verify-item13-evidence demo-rehearsal demo-gis-acceptance demo-e2e-cold gis-build
 
 help: ## list the demo targets
 	@grep -E '^[a-zA-Z0-9_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  %-16s %s\n", $$1, $$2}'
@@ -74,6 +74,9 @@ demo-verify-item13-evidence: ## Item 1.3: sanitize and verify literal Chrome HAR
 
 demo-rehearsal: ## Gate A2: exact-main + item-1.3 manifest + external v2 timing archive
 	scripts/demo-rehearsal.sh
+
+demo-gis-acceptance: ## GIS browser gate: interactions + 20 cycles + cameras + performance + trace/video
+	scripts/demo-gis-acceptance.sh
 
 # The acceptance runner owns the confirmed reset and the gate in ONE execution. There is no
 # caller-minted capability between them, and its internal guard remains immune to `make -i`.

@@ -75,15 +75,15 @@ export function GisNetworkView({
   // Any map error is fatal for this blank/offline style: there are no optional tiles,
   // glyphs, or network resources whose failures could be safely ignored.
   const [mapFailed, setMapFailed] = useState(false);
-  // Source-INGESTION proof: the number of DISTINCT source pipes MapLibre actually parsed
-  // into its source cache, read once `sourcedata` reports the source loaded. This proves
-  // the REAL geometry REACHED the map's source (an empty/blank source can never reach the
-  // manifest's feature count) — it is NOT a proof of visible painting (e.g. a zero line
-  // width would still ingest 19 features; the base line width is asserted > 0 in the unit
-  // test as the paint guard). Read via `sourcedata`, not `idle`, which headless
-  // software-GL can starve indefinitely (QCHECK round 1 relabelled this honestly).
-  const [sourceFeatureCount, setSourceFeatureCount] = useState<number | null>(null);
+  // Source-loaded PAYLOAD proof: once MapLibre reports the source loaded, publish the exact number
+  // of GeoJSON rows handed to that source. This is deliberately not called an ingestion count:
+  // `querySourceFeatures` is NOT a total-count API and, at
+  // Rayong scale it returns only features represented in currently loaded vector tiles and can
+  // duplicate cross-tile lines. Visible painting remains a separate rendered-feature query.
+  const [sourcePayloadRowCount, setSourcePayloadRowCount] = useState<number | null>(null);
   const [renderedFeatureCount, setRenderedFeatureCount] = useState<number | null>(null);
+  const [cameraEvidence, setCameraEvidence] = useState<GisCamera | null>(initialCamera);
+  const [cameraRevision, setCameraRevision] = useState(0);
   // Callbacks/props the mount-once effect reads live via refs, so a parent re-render
   // never tears down the map. The ref is written in an effect (not during render —
   // react-hooks/refs), which is early enough: map events cannot fire before effects.
@@ -109,6 +109,12 @@ export function GisNetworkView({
   const activeScopeRef = useRef(scope);
   const activeNetworkRef = useRef(network);
   const expectedCountRef = useRef(manifest.datasets[scope]?.feature_count ?? 0);
+  // A scope swap can emit a render for the old GeoJSON immediately after setData. Do not let
+  // that stale frame certify the new scope; wait for MapLibre's source-loaded signal first.
+  const sourceLoadedForScopeRef = useRef(false);
+  const cameraByScopeRef = useRef<Partial<Record<GisScope, GisCamera>>>(
+    initialCamera == null ? {} : { [scope]: initialCamera },
+  );
 
   useEffect(() => {
     const container = containerRef.current;
@@ -137,13 +143,14 @@ export function GisNetworkView({
     map.on("load", () => {
       if (failed) return;
       const refreshMapEvidence = (): void => {
-        if (failed || map.getLayer(GIS_CONFIG.lineLayerId) == null) return;
+        if (
+          failed ||
+          !sourceLoadedForScopeRef.current ||
+          map.getLayer(GIS_CONFIG.lineLayerId) == null
+        ) return;
         try {
-          const parsedCount = distinctNumericPipeIds(
-            map.querySourceFeatures(GIS_CONFIG.sourceId),
-          );
-          setSourceFeatureCount(parsedCount);
-          const renderedCount = distinctNumericPipeIds(
+          const parsedCount = activeNetworkRef.current.features.length;
+          const renderedCount = distinctGisFeatures(
             map.queryRenderedFeatures({ layers: [GIS_CONFIG.lineLayerId] }),
           );
           setRenderedFeatureCount(renderedCount);
@@ -157,7 +164,8 @@ export function GisNetworkView({
       // leaves both diagnostic counts permanently empty on a fast browser.
       map.on("sourcedata", (event: maplibregl.MapSourceDataEvent) => {
         if (event.sourceId !== GIS_CONFIG.sourceId || !event.isSourceLoaded) return;
-        refreshMapEvidence();
+        sourceLoadedForScopeRef.current = true;
+        setSourcePayloadRowCount(activeNetworkRef.current.features.length);
       });
       map.on("render", refreshMapEvidence);
       map.on("idle", refreshMapEvidence);
@@ -213,8 +221,20 @@ export function GisNetworkView({
       });
       applyScopeCamera(map, initial.manifest, initial.scope, initial.initialCamera);
       cameraApplied = true;
+      const appliedCamera = readCameraSafely(map);
+      if (appliedCamera != null) {
+        cameraByScopeRef.current[initial.scope] = appliedCamera;
+        setCameraEvidence(appliedCamera);
+        cameraChangeRef.current?.(initial.scope, appliedCamera);
+      }
       map.on("moveend", () => {
-        reportCamera(map, activeScopeRef.current, cameraChangeRef.current);
+        const movedCamera = readCameraSafely(map);
+        if (movedCamera != null) {
+          cameraByScopeRef.current[activeScopeRef.current] = movedCamera;
+          setCameraEvidence(movedCamera);
+          setCameraRevision((current) => current + 1);
+          cameraChangeRef.current?.(activeScopeRef.current, movedCamera);
+        }
       });
       map.on("click", GIS_CONFIG.lineLayerId, (event: maplibregl.MapLayerMouseEvent) => {
         const raw: unknown = event.features?.[0]?.properties?.pipe_id;
@@ -297,16 +317,27 @@ export function GisNetworkView({
     if (map == null || !loaded) return;
     if (activeScopeRef.current === scope && activeNetworkRef.current === network) return;
 
-    reportCamera(map, activeScopeRef.current, cameraChangeRef.current);
+    const departingCamera = readCameraSafely(map);
+    if (departingCamera != null) {
+      cameraByScopeRef.current[activeScopeRef.current] = departingCamera;
+      cameraChangeRef.current?.(activeScopeRef.current, departingCamera);
+    }
     activeScopeRef.current = scope;
     activeNetworkRef.current = network;
     expectedCountRef.current = manifest.datasets[scope]?.feature_count ?? 0;
+    sourceLoadedForScopeRef.current = false;
     setReady(false);
-    setSourceFeatureCount(null);
+    setSourcePayloadRowCount(null);
     setRenderedFeatureCount(null);
     const source = map.getSource(GIS_CONFIG.sourceId) as maplibregl.GeoJSONSource | undefined;
     source?.setData(network as Parameters<maplibregl.GeoJSONSource["setData"]>[0]);
-    applyScopeCamera(map, manifest, scope, initialCamera);
+    applyScopeCamera(map, manifest, scope, cameraByScopeRef.current[scope] ?? initialCamera);
+    const appliedCamera = readCameraSafely(map);
+    if (appliedCamera != null) {
+      cameraByScopeRef.current[scope] = appliedCamera;
+      setCameraEvidence(appliedCamera);
+      cameraChangeRef.current?.(scope, appliedCamera);
+    }
   }, [initialCamera, loaded, manifest, network, scope]);
 
   useEffect(() => {
@@ -336,7 +367,13 @@ export function GisNetworkView({
       data-highlighted-pipes={highlightedPipeIds.join(",")}
       data-map-ready={ready}
       data-map-scope={scope}
-      data-source-features={sourceFeatureCount ?? ""}
+      data-camera-center={cameraEvidence?.center.join(",") ?? ""}
+      data-camera-zoom={cameraEvidence?.zoom ?? ""}
+      data-camera-bearing={cameraEvidence?.bearing ?? ""}
+      data-camera-pitch={cameraEvidence?.pitch ?? ""}
+      data-camera-revision={cameraRevision}
+      data-impact-zone={impactZone != null}
+      data-source-payload-rows={sourcePayloadRowCount ?? ""}
       data-rendered-features={renderedFeatureCount ?? ""}
       className="relative h-[560px] w-full overflow-hidden rounded-lg border border-outline-variant"
     >
@@ -382,8 +419,8 @@ export function GisNetworkView({
         data-testid="gis-feature-status"
         className="absolute bottom-2 left-2 rounded-md bg-surface-container-lowest/90 px-2 py-1 text-[11px] text-on-surface shadow-sm"
       >
-        Expected {manifest.datasets[scope]?.feature_count.toLocaleString("en-US") ?? "0"} · source{" "}
-        {sourceFeatureCount?.toLocaleString("en-US") ?? "—"} · rendered{" "}
+        Expected {manifest.datasets[scope]?.feature_count.toLocaleString("en-US") ?? "0"} ·
+        source-loaded payload rows {sourcePayloadRowCount?.toLocaleString("en-US") ?? "—"} · rendered{" "}
         {renderedFeatureCount?.toLocaleString("en-US") ?? "—"}
       </p>
     </div>
@@ -400,6 +437,14 @@ function readCamera(map: maplibregl.Map): GisCamera {
   };
 }
 
+function readCameraSafely(map: maplibregl.Map): GisCamera | null {
+  try {
+    return readCamera(map);
+  } catch {
+    return null;
+  }
+}
+
 /** A failed/half-created WebGL map can throw camera reads during cleanup; failure is already UI-visible. */
 function reportCamera(
   map: maplibregl.Map,
@@ -407,11 +452,8 @@ function reportCamera(
   report: ((scope: GisScope, camera: GisCamera) => void) | undefined,
 ): void {
   if (report == null) return;
-  try {
-    report(scope, readCamera(map));
-  } catch {
-    /* half-initialized map — no trustworthy camera to retain */
-  }
+  const camera = readCameraSafely(map);
+  if (camera != null) report(scope, camera);
 }
 
 function applyScopeCamera(
@@ -442,13 +484,20 @@ function applyScopeCamera(
   );
 }
 
-function distinctNumericPipeIds(
-  features: readonly { readonly properties: { readonly pipe_id?: unknown } | null }[],
+function distinctGisFeatures(
+  features: readonly {
+    readonly properties: { readonly global_id?: unknown; readonly pipe_id?: unknown } | null;
+  }[],
 ): number {
-  const ids = new Set<number>();
+  const ids = new Set<string>();
   for (const feature of features) {
+    const globalId: unknown = feature.properties?.global_id;
+    if (typeof globalId === "string" && globalId !== "") {
+      ids.add(`global:${globalId}`);
+      continue;
+    }
     const pipeId: unknown = feature.properties?.pipe_id;
-    if (typeof pipeId === "number") ids.add(pipeId);
+    if (typeof pipeId === "number") ids.add(`pipe:${pipeId}`);
   }
   return ids.size;
 }
