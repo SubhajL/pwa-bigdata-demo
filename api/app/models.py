@@ -7,6 +7,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 DeviceKind = Literal["pump", "motor", "valve", "sensor"]
+ProcessNodeKind = Literal["intake", "tank", "service-zone", "device", "junction"]
 Signal = Literal["pressure_bar", "flow_m3h", "power_kw", "vibration", "bearing_temp_c"]
 
 
@@ -419,6 +420,8 @@ class TwinNode(BaseModel):
     node: str
     x: float
     y: float
+    kind: ProcessNodeKind
+    label: str
 
 
 class TwinPipe(BaseModel):

@@ -14,8 +14,8 @@ import { OperationsTwinScreen } from "./OperationsTwinScreen";
 
 const TOPOLOGY: TwinTopology = {
   nodes: [
-    { node: "P-2", x: 240, y: 200 },
-    { node: "tank", x: 440, y: 200 },
+    { node: "P-2", x: 240, y: 200, kind: "device", label: "P-2" },
+    { node: "tank", x: 440, y: 200, kind: "tank", label: "ถังพักน้ำ · Tank" },
   ],
   pipes: [
     {
@@ -342,7 +342,7 @@ describe("PR-J — clickable low-pressure impact (R14/R19/R20)", () => {
         ...TOPOLOGY.devices,
         { asset_id: "P-9", kind: "pump", node: "P-9", x: 340, y: 300, dma: "DMA-09", status: "normal", simulated: true },
       ],
-      nodes: [...TOPOLOGY.nodes, { node: "P-9", x: 340, y: 300 }],
+      nodes: [...TOPOLOGY.nodes, { node: "P-9", x: 340, y: 300, kind: "device", label: "P-9" }],
       pipes: [
         ...TOPOLOGY.pipes,
         { pipe_id: "PIPE-P9", from_node: "P-9", to_node: "tank", dma: "DMA-09", x1: 340, y1: 300, x2: 440, y2: 200 },
