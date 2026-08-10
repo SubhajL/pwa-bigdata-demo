@@ -6,6 +6,13 @@
 **Budget:** ฿9,000,000 incl. VAT (FY2569) · **Duration:** 270 days · **Award:** 80% technical / 20% price, technical floor 70
 **Spec date:** 2026-07-28
 
+**Primary TOR evidence:** a controlled local scan matching the named PWA TOR has now been obtained
+and content-reconciled in
+`docs/tor-authoritative-reconciliation.md` (announcement `69069355199`, 33 pages, SHA-256 pinned).
+That content record supersedes recollection about weighting, partial credit, timing, and exact Thai
+wording; official-origin and legal authenticity remain unproven pending procurement-owner digest
+comparison, and the record preserves the remaining real-data boundary.
+
 ---
 
 ## 0. What this POC answers, and what happens to it
@@ -268,7 +275,11 @@ Still out of scope for the POC:
 ### Consequence for this repo
 
 - The **demo-critical build** is three running pieces: a **pipeline** (topic ๑), a **digital twin** (topic ๒), a **predictive-maintenance model + feedback API** (topic ๓). These are the only things that score.
-- The demo can run on **simulated MQTT telemetry** — ผนวก ๑๓ says "MQTT Broker **จำลอง**" (simulated). We do **not** need live SCADA; we need a broker publishing realistic device data. Curated real branch data (§3.1) seeds the device roster and geography; SCADA-grade signals (pressure, pump kW) are `SIMULATED` per §3.2 — which is honest and demo-legal because ผนวก ๑๓ itself specifies a simulated feed.
+- Item 1.1 can run on **simulated MQTT telemetry** — ผนวก ๑๓ says "MQTT Broker **จำลอง**"
+  (simulated). That permission is criterion-specific: item 2.3 separately says SEC is calculated
+  from real data. Current pressure, pump kW, and flow telemetry are `SIMULATED` per §3.2, so the SEC
+  calculation is implemented and honestly labelled but cannot yet be claimed as literal 2.3
+  real-data compliance. See `docs/tor-authoritative-reconciliation.md`.
 - Screen mockups map to demo topics as **design targets only**: S4 (twin) ↔ topic ๒, S8 (pipeline monitor) ↔ topic ๑, S10 (predictive) ↔ topic ๓. Everything behind them must be code to score.
 
 ---
@@ -319,7 +330,7 @@ Per `g-ui-component` (revised 2026-07-28):
 | "You didn't connect to the source systems" | SWMAP/OCS/SPM not externally reachable; DMAMA reachable but auth-gated (§3.3). We prove the *pattern*; the DMAMA connector swaps in once credentialed |
 | DMAMA credentials arrive late / not at all | Architecture is connector-agnostic — open-data path ships regardless; DMAMA endpoints (§3.3) are wired the moment a login is available, flipping NRW real |
 | **Building mockups instead of the scored demo** | The 100 demo points (§4A) are all functional software; mockups score 0 there. Demo-critical build (pipeline / twin / predictive) is prioritized over proposal-only screens (S5–S7, S9) |
-| Demo requires live SCADA we don't have | ผนวก ๑๓ specifies a **simulated** MQTT broker — a seeded telemetry generator is compliant, not a shortcut. Real branch roster + geography (§3.1) make it credible |
+| Demo requires live SCADA we don't have | ผนวก ๑๓ permits a **simulated** MQTT broker for item 1.1, but item 2.3 still requires SEC from real data. Use the seeded generator for pipeline proof; do not claim full 2.3 authority without real pump power/flow inputs or written committee interpretation |
 | Twin needs pipe topology + customer→pipe mapping we lack | Topology and customer-to-pipe assignment are `SIMULATED` over the real branch/DMA roster; flagged per §3.2. Sufficient for the demo scenario, labelled honestly |
 | Thai typography breaks layout | IBM Plex Sans Thai from the start; Thai+Latin in the extremes fixtures |
 | POC drifts into production | §0 disposition and discard criterion |

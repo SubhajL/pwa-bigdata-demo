@@ -27,6 +27,8 @@ PREFLIGHT = REPO / "scripts" / "demo-preflight.sh"
 PANEL = REPO / "web" / "src" / "features" / "twin" / "DemoScenarioPanel.tsx"
 MTP_DOC = REPO / "docs" / "data" / "map-ta-phut-customer-profile.md"
 PIPE_GIS_PROVENANCE = REPO / "docs" / "data" / "pipe-ry-provenance.md"
+POC_SPEC = REPO / "POC_SPEC.md"
+TOR_RECONCILIATION = REPO / "docs" / "tor-authoritative-reconciliation.md"
 
 #: Judge-facing files whose prose may describe the seeded/affected customer list.
 _CUSTOMER_CLAIM_FILES = (RUNBOOK, COVERAGE, E2E_README, PREFLIGHT, MTP_DOC)
@@ -50,6 +52,63 @@ def _actual_spec_count() -> int:
     assert specs, f"no Playwright specs found under {E2E_TESTS}"
     case = re.compile(r"^\s*test(?:\.(?:skip|fixme|only|fail))?\(", re.MULTILINE)
     return sum(len(case.findall(_read(p))) for p in specs)
+
+
+def test_original_tor_provenance_and_appendix_13_constraints_are_recorded() -> None:
+    """The retained scan must replace recollection without inventing official-origin authority."""
+    reconciliation = _read(TOR_RECONCILIATION)
+    poc_spec = _read(POC_SPEC)
+    coverage = _read(COVERAGE)
+
+    for required in (
+        "69069355199",
+        "66435601337aa0dbda64b8addf255e950caf33ddc7da00809e9311f10789a3df",
+        "33 pages",
+        "page 31",
+        "page 32",
+        "page 33",
+        "90 minutes",
+        "20 + 20 + 20 + 30",
+        "2/3",
+        "5/10",
+        "Network Monitor or DevTools",
+        "item 2.3",
+        "real data",
+        "not cryptographically signed",
+        "20% price",
+        "80% technical",
+        "technical floor of 70",
+        "35 + 35 + 30 = 100",
+        "10/10",
+        "zero otherwise",
+        "official origin is not proven",
+    ):
+        assert required.casefold() in reconciliation.casefold(), (
+            f"docs/tor-authoritative-reconciliation.md omits {required!r}"
+        )
+
+    assert "docs/tor-authoritative-reconciliation.md" in poc_spec
+    assert "controlled local scan" in poc_spec
+    assert "official-origin and legal authenticity remain unproven" in poc_spec
+    assert "simulated MQTT" in reconciliation
+    assert "does not make simulated pump telemetry real" in reconciliation
+
+    for forbidden in (
+        "authoritative scanned TOR",
+        "legal authenticity: PASS",
+        "contractual sign-off: PASS",
+        "official-origin: PASS",
+        "current candidate conformance: PASS",
+    ):
+        assert forbidden.casefold() not in (poc_spec + reconciliation).casefold()
+
+    item_13 = re.search(r"^\| 1\.3 \|.*$", coverage, re.M)
+    item_23 = re.search(r"^\| 2\.3 \|.*$", coverage, re.M)
+    assert item_13 is not None and "◑" in item_13.group(0)
+    assert "exact-current-SHA" in item_13.group(0) and "pending" in item_13.group(0)
+    assert item_23 is not None and "◑" in item_23.group(0)
+    assert "SIMULATED" in item_23.group(0)
+    assert "real-data authority is not proven" in item_23.group(0)
 
 
 def test_demo_docs_match_current_director() -> None:

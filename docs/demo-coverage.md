@@ -2,6 +2,8 @@
 
 Honest status of the scored 100-point demo. Read with `POC_SPEC.md` §4A (the rubric),
 `docs/demo-runbook.md` (how to run each item), and `e2e/` (the automated gate that proves them).
+The retained TOR scan identity and bilingual Appendix 13 reconciliation are recorded in
+`docs/tor-authoritative-reconciliation.md`.
 
 **Two distinct things, do not conflate:**
 - **Design** = a Stitch mockup showing the *intended* screen (static; scores 0 on the live demo).
@@ -54,12 +56,12 @@ Neither blocks the five Topic-3 rows accepted (Gate A1) at `PIPE_GIS_ENABLED=0`.
 |---|---|---|---|---|
 | 1.1 | MQTT connect + continuous ingest (5) | ✅ | PR-1/PR-2, screen PR-8 | `topic1 1.1` |
 | 1.2 | Auto-reconnect ≤30s (5) | ✅ (≈1–2s) | PR-2, timing PR-17 | `topic1 1.2` |
-| 1.3 | Response ≤500ms in DevTools (5) | ✅ | PR-3, screen PR-8 | `topic1 1.3` |
+| 1.3 | Response ≤500ms in DevTools (5) | ◑ implementation and automated timing green; literal exact-current-SHA Network Monitor/DevTools evidence pending | PR-3, screen PR-8 | `topic1 1.3` |
 | 1.4 | Time-series DB write + retrieval (10) | ✅ | PR-0/PR-2/PR-3 | `topic1 1.4` |
 | 1.5 | Bad Asset ID → DLQ, loop continues (10) | ✅ | PR-1/PR-2, screen PR-8 | `topic1 1.5` |
 | 2.1 | SVG zoom, no blur (5) | ✅ | PR-7 | `topic2 2.1` |
 | 2.2 | Device status auto-updates, no refresh (5) | ✅ (director forces the transition on cue) | PR-7, director #30 | `topic2 2.2` |
-| 2.3 | Pump anomaly + SEC tooltip (10) | ✅ (induced anomaly + on-screen recomputable derivation) | PR-7, PR-C | `topic2 2.3` + `scenario anomaly` |
+| 2.3 | Pump anomaly + SEC tooltip from real data (10) | ◑ calculation and induced transition proven, but telemetry is visibly `SIMULATED`/`source='DEMO'`; real-data authority is not proven | PR-7, PR-C | `topic2 2.3` + `scenario anomaly` |
 | 2.4 | Pressure drop → clickable footprint/pipe → 200-customer drawer + 12-reading detail (10) | ✅ clickable (200 · 140/35/25) | PR-7 + **PR-J** | `scenario-transitions` (PR-J journey) |
 | 2.5 | Source code: config + ≥3 components (5) | ✅ | PR-0 → PR-7 → PR-9 | `topic2 2.5` |
 | 3.1 | Trained model file + algorithm + params (5) | ✅ accepted (Gate A1); complete visible loaded-artifact SHA oracle delivered (PR-D) | PR-4, `/api/model` PR-9 | `topic3 3.1` + `3.1b` |

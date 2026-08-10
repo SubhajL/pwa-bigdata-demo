@@ -286,6 +286,115 @@ LOW
 
 - PASS. No findings block commit or the normal PR lifecycle.
 
+## Original TOR acquisition and authoritative reconciliation (2026-08-10 19:12 +0700)
+
+### Goal and source identity
+
+- The earlier repository-wide search was too narrow: the original TOR was found under the normal
+  Downloads tree in announcement-numbered directories for `69069355199`.
+- Primary binary: `TOR.pdf`, 33 pages, SHA-256
+  `66435601337aa0dbda64b8addf255e950caf33ddc7da00809e9311f10789a3df`. Two independently named
+  source copies have the same digest. Pages 1 and 31-33 were rendered and visually inspected.
+- The scan shows PWA identity, exact project title, and committee wet signatures. `pdfsig` reports
+  no embedded cryptographic signature, so engineering reconciliation does not claim legal
+  authenticity or procurement-owner approval.
+- A byte-identical controlled copy, technical sign-off form, and verified `SHA256SUMS` are retained
+  outside the repository under
+  `/Users/subhajlimanond/dev/evidence/pwa-bigdata-demo/tor-69069355199/`.
+
+### RED/GREEN documentation contract
+
+- Auggie could not be called with the required real two-second bound, so direct inspection covered
+  `POC_SPEC.md`, `docs/demo-coverage.md`, the runbook/evidence truth tests, and historical claims.
+- RED: `pytest -q tests/test_evidence_docs.py::test_original_tor_provenance_and_appendix_13_constraints_are_recorded`
+  failed because `docs/tor-authoritative-reconciliation.md` did not exist.
+- GREEN: the same test passes after adding the provenance/reconciliation record, linking it from
+  `POC_SPEC.md`, and correcting readiness claims in `docs/demo-coverage.md`.
+- Appendix 13 constraints from the retained scan now pinned: 20% price/80% technical, floor 70,
+  35/35/30 points,
+  item 1.4 explicit 10/5/0 partial credit, item 1.3 Network Monitor or DevTools mean <=500 ms,
+  90 minutes split 20+20+20+30, vote >=2/3, and committee source-inspection authority.
+
+### Material risk correction
+
+- Appendix 13 permits a simulated MQTT broker for item 1.1 but separately requires item 2.3 SEC
+  to be calculated from real data. Current pump power/flow telemetry is explicitly
+  `SIMULATED`/`source='DEMO'`; the math and transition are implemented, but literal 2.3 data
+  authority is not proven. `POC_SPEC.md` and the coverage row now state that boundary.
+- Item 1.3 is also moved from an unqualified done marker to partial evidence status until the
+  literal exact-current-SHA browser pack exists.
+
+### Gates
+
+- New focused RED then GREEN passed.
+- Full evidence-truth file: `14 passed`; final affected scope passed three consecutive runs
+  (`14/14` each).
+- Ruff and `git diff --check`: passed.
+- Independent QCHECK found one HIGH and two MEDIUM evidence-integrity issues. All were accepted and
+  remediated: the repository no longer calls the locally retained scan authoritative; visual
+  signature claims are limited to the four rendered pages; and the evidence test now asserts the
+  numeric rules, negative authenticity boundary, and partial item 1.3/2.3 coverage rows.
+- Post-remediation affected scope passed three consecutive runs (`14/14` each); Ruff and
+  `git diff --check` passed. Formal g-check, PR/merge, and exact-SHA verification remain required.
+
+## Review (2026-08-10 19:31 +0700) - working-tree
+
+### Reviewed
+
+- Repo: `/Users/subhajlimanond/dev/worktrees/pwa-tor-signoff.20260810`
+- Branch: `docs/tor-authoritative-signoff`
+- Scope: staged working tree against `438e6854a2798478f960e3e18ba3c72939804d2f`.
+- Commands Run: staged name/stat/whitespace checks; bounded documentation and evidence-contract
+  patch inspection; independent QCHECK; focused evidence tests; Ruff; full API pytest; three
+  consecutive affected-scope runs; negative authority-claim search.
+
+### Findings
+
+CRITICAL
+
+- None.
+
+HIGH
+
+- None. QCHECK's authoritative-origin overclaim was removed and locked out by a negative assertion.
+
+MEDIUM
+
+- None. Visual signature claims are limited to pages 1 and 31-33, and the evidence contract now
+  asserts the rubric numbers plus partial item 1.3/2.3 dispositions.
+
+LOW
+
+- None.
+
+### Open Questions / Assumptions
+
+- The two local source files have identical bytes, but official-portal origin and legal authenticity
+  remain unproven until an authorized procurement owner compares its controlled copy to the digest.
+- Item 2.3 remains partial because current pump power and flow inputs are simulated; the retained
+  scan's real-data wording cannot be satisfied by a correct calculation over simulated telemetry.
+- Literal item 1.3 DevTools evidence, hostile second-operator acknowledgment, and committee sign-off
+  remain external human/browser gates and are not manufactured by this documentation PR.
+
+### Recommended Tests / Validation
+
+- Completed: full API suite `631 passed`; evidence-truth file `14 passed`; final affected scope three
+  times (`14/14` each); Ruff and staged whitespace checks passed.
+- Post-merge: rerun exact-current-SHA GIS acceptance and the standard external acceptance three
+  times because even a documentation-only candidate changes the evidence-bound SHA.
+
+### Rollout Notes
+
+- No runtime, dependency, migration, configuration, or activation change.
+- Backout is a normal documentation/test commit revert; the externally retained PDF is not published
+  or modified by this repository lifecycle.
+- Do not call this legal TOR sign-off, literal item 1.3 acceptance, hostile rehearsal, or Gate A2
+  certification.
+
+### Formal disposition
+
+- PASS. No findings block commit or the normal PR lifecycle.
+
 ## Review (2026-08-10 18:51 +0700) - working-tree
 
 ### Reviewed
