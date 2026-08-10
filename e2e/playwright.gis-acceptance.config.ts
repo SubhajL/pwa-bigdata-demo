@@ -1,4 +1,4 @@
-import { defineConfig, devices } from "@playwright/test";
+import { defineConfig } from "@playwright/test";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -22,5 +22,7 @@ export default defineConfig({
     screenshot: "only-on-failure",
     actionTimeout: 20_000,
   },
-  projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
+  projects: [
+    { name: "chromium", use: { viewport: { width: 1280, height: 720 } } },
+  ],
 });

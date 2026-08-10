@@ -69,6 +69,22 @@ const METRIC_KEYS: readonly (keyof GisAcceptanceMetrics)[] = [
   "p95_input_to_next_paint_ms",
 ];
 
+type ReportedOperatingSystem = "linux" | "macos" | "windows";
+
+function reportedOperatingSystem(value: string): ReportedOperatingSystem | null {
+  const normalized = value.toLowerCase();
+  if (normalized.includes("windows") || normalized.includes("win32")) return "windows";
+  if (
+    normalized.includes("macintosh") ||
+    normalized.includes("macintel") ||
+    normalized.includes("mac os")
+  ) {
+    return "macos";
+  }
+  if (normalized.includes("linux") || normalized.includes("x11")) return "linux";
+  return null;
+}
+
 export function evaluateGisAcceptance(
   input: GisAcceptanceInput,
   budgets: GisAcceptanceBudgets,
@@ -97,6 +113,15 @@ export function evaluateGisAcceptance(
     input.environment.hardware_concurrency <= 0
   ) {
     breaches.push("environment presentation-laptop identity is incomplete");
+  }
+  const userAgentOs = reportedOperatingSystem(input.environment.user_agent);
+  const platformOs = reportedOperatingSystem(input.environment.platform);
+  if (userAgentOs === null || platformOs === null) {
+    breaches.push("browser or presentation-platform operating system is unrecognized");
+  } else if (userAgentOs !== platformOs) {
+    breaches.push(
+      `browser user agent ${userAgentOs} contradicts presentation platform ${platformOs}`,
+    );
   }
   const targetViewports = new Set(input.environment.viewport_targets);
   if (!targetViewports.has("1280x720") || !targetViewports.has("1920x1080")) {
