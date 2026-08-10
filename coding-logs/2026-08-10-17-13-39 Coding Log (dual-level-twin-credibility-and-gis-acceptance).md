@@ -286,6 +286,119 @@ LOW
 
 - PASS. No findings block commit or the normal PR lifecycle.
 
+## Native presentation-browser identity hardening (2026-08-10 19:49 +0700)
+
+### Goal and context
+
+- Completion audit of exact main `d4d8003acc1e0a82e1a3c9604a7e75a94449c92d` found that the
+  GIS archive was captured on the Mac presentation laptop but Playwright's `Desktop Chrome`
+  device preset emitted a Windows user agent beside `navigator.platform=MacIntel`.
+- Auggie was bounded to two seconds and timed out. Direct inspection covered the dedicated GIS
+  Playwright config, browser environment capture, archive evaluator, wrapper contract tests, and
+  the runbook. This slice changes only the GIS acceptance evidence path.
+
+### RED/GREEN contracts
+
+- RED 1:
+  `pytest -q api/tests/test_gis_acceptance_harness.py::test_gis_acceptance_uses_native_browser_identity`
+  failed because the config spread `devices["Desktop Chrome"]`.
+- GREEN 1: the GIS project now uses native Chromium identity with an explicit 1280x720 viewport;
+  the contract rejects the device preset, device import, and explicit `userAgent` override.
+- RED 2: the focused archive test `browser user agent cannot contradict the presentation platform`
+  failed because Windows-UA/Mac-platform evidence passed.
+- GREEN 2: the evaluator maps Mac, Windows, and Linux identity tokens and emits a named breach for
+  contradictory operating systems.
+- QCHECK MEDIUM accepted. RED 3, `browser and platform operating systems must both be recognized`,
+  failed because unknown/synthetic strings returned `null` and passed. GREEN 3 requires both sides
+  to be recognized and retains accepted Mac/Windows/Linux fixtures.
+- QCHECK LOW was strengthened with the no-`userAgent` source guard. The real GIS journey already
+  collects `navigator.userAgent` and `navigator.platform` under this config and builds the
+  fail-closed archive; the required exact-SHA live post-merge gate remains the resolved-browser
+  proof.
+
+### Wiring and gates
+
+| Component | Non-test call site | Registration/config load | Contract evidence |
+|---|---|---|---|
+| Native GIS browser project | `scripts/demo-gis-acceptance.sh` | `e2e/playwright.gis-acceptance.config.ts` | config discovery lists the live Topic 2 spec |
+| Browser identity capture | GIS spec finalizer | `browserEnvironment(page)` | reads native navigator fields into archive input |
+| Identity evaluator | `buildGisAcceptanceArchive` | `evaluateGisAcceptance` | rejects unknown or contradictory OS identities |
+
+- Relevant final gate: Python harness/evidence tests `25 passed`; GIS archive evaluator `7 passed`;
+  Ruff, e2e TypeScript, Playwright discovery (`8 tests`), and `git diff --check` passed.
+- Final affected scope passed three consecutive runs: harness `11/11` and archive evaluator `7/7`
+  each run.
+- Independent QCHECK round 1 reported one MEDIUM unknown-identity bypass and one LOW resolved-config
+  coverage gap. Both were accepted and remediated as described above. Independent round 2 found no
+  remaining blocker; browser-reported consistency is not physical-host cryptographic attestation,
+  so the post-merge live GIS gate remains mandatory. Formal g-check passed with no findings.
+
+### Risk and follow-up
+
+- No application runtime, GIS data, API, schema, dependency, or default activation change.
+- The earlier d4 GIS archive remains truthful about its recorded fields but is superseded for
+  presentation-machine identity by the required post-merge native-identity run.
+- Literal item 1.3 DevTools, its bound scripted rehearsal, hostile human rehearsal, accountable TOR
+  reviewer, and procurement-owner countersignature remain external gates; this slice does not
+  relabel any of them complete.
+
+## Review (2026-08-10 19:50:33 +0700) - working-tree
+
+### Reviewed
+
+- Repo: `/Users/subhajlimanond/dev/worktrees/pwa-native-gis-identity.20260810`
+- Branch: `fix/gis-native-browser-identity`
+- Scope: staged working tree against `d4d8003acc1e0a82e1a3c9604a7e75a94449c92d`.
+- Commands Run: staged name/stat/whitespace inspection; bounded file-level patch review; exact
+  identity/config wiring search; Python harness/evidence tests; Ruff; e2e TypeScript; Playwright
+  archive evaluator and discovery; three consecutive affected-scope runs; two independent QCHECK
+  rounds.
+
+### Findings
+
+CRITICAL
+
+- None.
+
+HIGH
+
+- None.
+
+MEDIUM
+
+- None. The round-1 unknown-identity bypass now fails closed and has Mac, Windows, Linux, and
+  unknown-string coverage.
+
+LOW
+
+- None. Textual configuration guards are corroboration; the post-merge live GIS spec is the
+  resolved-browser proof because it captures the navigator fields and invokes the same evaluator.
+
+### Open Questions / Assumptions
+
+- Browser-reported native identity is not cryptographic physical-host attestation. The new archive
+  proves internally consistent, recognized OS reporting on the machine where the gate executes.
+- A merged source SHA invalidates the earlier d4 external evidence for certification, so both the
+  GIS gate and warm three-run acceptance must be refreshed after merge.
+
+### Recommended Tests / Validation
+
+- Completed: relevant Python `25 passed`; GIS evaluator `7 passed`; Ruff, TypeScript, config
+  discovery, and staged whitespace passed.
+- Completed: final affected scope three consecutive times (`11/11` harness and `7/7` evaluator).
+- Post-merge: run the approved GIS acceptance on the actual presentation laptop and verify the
+  archive records a macOS user agent with `MacIntel`, then refresh warm acceptance three times.
+
+### Rollout Notes
+
+- No application behavior, API, database, GIS bundle, dependency, or activation-default change.
+- Backout is a normal PR revert. The evaluator deliberately invalidates unknown or contradictory
+  browser/platform identities rather than silently accepting ambiguous presentation evidence.
+
+### Formal disposition
+
+- PASS. No findings block commit or the normal PR lifecycle.
+
 ## Original TOR acquisition and authoritative reconciliation (2026-08-10 19:12 +0700)
 
 ### Goal and source identity

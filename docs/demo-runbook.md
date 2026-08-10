@@ -954,7 +954,11 @@ camera must survive live updates. Console, page, and WebGL errors revoke accepta
 The resulting `demo-gis-acceptance/v2` JSON retains raw timing samples, the presentation-machine
 browser/hardware metadata, the agreed 2,000/100/50 ms budgets, trusted source snapshots, runtime
 source/bundle approvals, and SHA-256 records for an always-on Playwright trace and video. Evidence
-must be written outside the clean exact-`origin/main` worktree. `CONFIRM_GIS_EVIDENCE_RETENTION=1`
+uses the browser's native host identity rather than an operating-system-emulating device preset;
+the evaluator fails closed when either operating system is unrecognized or the user agent
+contradicts `navigator.platform`.
+Evidence must be written outside the clean exact-`origin/main` worktree.
+`CONFIRM_GIS_EVIDENCE_RETENTION=1`
 acknowledges that those recordings will be retained; review the external artifacts under the
 organization’s evidence-handling policy before sharing them. This warm gate never resets volumes.
 Input-to-next-paint is measured conservatively from the captured wheel/pointer input until a task

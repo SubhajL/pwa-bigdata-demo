@@ -47,8 +47,8 @@ const GOOD: GisAcceptanceInput = {
   },
   runtime_errors: [],
   environment: {
-    user_agent: "Chromium test",
-    platform: "test-platform",
+    user_agent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Chrome/131.0",
+    platform: "MacIntel",
     hardware_concurrency: 8,
     device_memory_gb: 16,
     viewport_targets: ["1280x720", "1920x1080"],
@@ -112,6 +112,46 @@ test("missing presentation-laptop identity or target viewports cannot pass", () 
     DEFAULT_GIS_ACCEPTANCE_BUDGETS,
   );
   expect(missingViewport.breaches.join(" ")).toContain("viewport_targets");
+});
+
+test("browser user agent cannot contradict the presentation platform", () => {
+  const emulatedWindowsOnMac = evaluateGisAcceptance(
+    {
+      ...GOOD,
+      environment: {
+        ...GOOD.environment,
+        user_agent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0",
+        platform: "MacIntel",
+      },
+    },
+    DEFAULT_GIS_ACCEPTANCE_BUDGETS,
+  );
+
+  expect(emulatedWindowsOnMac.passed).toBe(false);
+  expect(emulatedWindowsOnMac.breaches.join(" ")).toContain("contradicts");
+});
+
+test("browser and platform operating systems must both be recognized", () => {
+  const unknown = evaluateGisAcceptance(
+    {
+      ...GOOD,
+      environment: { ...GOOD.environment, user_agent: "redacted", platform: "unknown" },
+    },
+    DEFAULT_GIS_ACCEPTANCE_BUDGETS,
+  );
+  expect(unknown.passed).toBe(false);
+  expect(unknown.breaches.join(" ")).toContain("unrecognized");
+
+  for (const environment of [
+    { user_agent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64)", platform: "Win32" },
+    { user_agent: "Mozilla/5.0 (X11; Linux x86_64)", platform: "Linux x86_64" },
+  ]) {
+    const recognized = evaluateGisAcceptance(
+      { ...GOOD, environment: { ...GOOD.environment, ...environment } },
+      DEFAULT_GIS_ACCEPTANCE_BUDGETS,
+    );
+    expect(recognized.passed).toBe(true);
+  }
 });
 
 test("archive survives a breach but refuses hollow SHA/digest provenance", () => {

@@ -14,6 +14,7 @@ import subprocess
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 HARNESS = REPO / "scripts" / "demo-gis-acceptance.sh"
+PLAYWRIGHT_CONFIG = REPO / "e2e" / "playwright.gis-acceptance.config.ts"
 FP = "a" * 64
 BUNDLE = "b" * 64
 
@@ -148,6 +149,16 @@ def _invoke(
         text=True,
         timeout=60,
     )
+
+
+def test_gis_acceptance_uses_native_browser_identity() -> None:
+    """Presentation evidence must not emulate another operating system's browser identity."""
+    config = PLAYWRIGHT_CONFIG.read_text(encoding="utf-8")
+
+    assert 'devices["Desktop Chrome"]' not in config
+    assert "import { defineConfig, devices }" not in config
+    assert "userAgent:" not in config
+    assert "viewport: { width: 1280, height: 720 }" in config
 
 
 def test_requires_activation_and_retention_approvals_before_preflight(
