@@ -6,7 +6,7 @@ COMPOSE_PROJECT_NAME ?= pwa-demo
 export COMPOSE_FILE_PATH COMPOSE_PROJECT_NAME
 COMPOSE := docker compose --file $(COMPOSE_FILE_PATH) --project-name $(COMPOSE_PROJECT_NAME)
 
-.PHONY: help demo-up demo-down demo-preflight demo-reconnect demo-scenario e2e-setup demo-e2e demo-acceptance-3x demo-verify-item13-evidence demo-rehearsal demo-e2e-cold gis-build
+.PHONY: help demo-up demo-down demo-poc demo-preflight demo-reconnect demo-scenario e2e-setup demo-e2e demo-acceptance-3x demo-verify-item13-evidence demo-rehearsal demo-e2e-cold gis-build
 
 help: ## list the demo targets
 	@grep -E '^[a-zA-Z0-9_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  %-16s %s\n", $$1, $$2}'
@@ -16,6 +16,9 @@ demo-up: ## bring the full stack up (build if needed)
 
 demo-down: ## stop the stack and REMOVE volumes — refuses without CONFIRM_VOLUME_RESET=1
 	scripts/lib/volume-reset.sh
+
+demo-poc: ## ONE command: warm preflight + normal director baseline + fresh committed traffic
+	scripts/demo-poc.sh
 
 demo-preflight: ## stack-readiness gate (up + wait healthy + every scored surface live; volumes preserved)
 	scripts/demo-preflight.sh

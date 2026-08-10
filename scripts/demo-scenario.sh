@@ -47,8 +47,21 @@ if [ "$MODE" = "bad_asset" ]; then
 fi
 
 echo "→ switching simulator to FAULT_MODE=$MODE …"
-FAULT_MODE="$MODE" "${DEMO_COMPOSE[@]}" up -d simulator >/dev/null
+SIMULATOR_RUN_ID="${DEMO_SCENARIO_SIMULATOR_RUN_ID:-}"
+if [ -n "$SIMULATOR_RUN_ID" ]; then
+  if [[ ! "$SIMULATOR_RUN_ID" =~ ^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$ ]]; then
+    echo "REFUSED: invalid DEMO_SCENARIO_SIMULATOR_RUN_ID" >&2
+    exit 2
+  fi
+  RUN_ID="$SIMULATOR_RUN_ID" FAULT_MODE="$MODE" \
+    "${DEMO_COMPOSE[@]}" up -d simulator >/dev/null
+else
+  FAULT_MODE="$MODE" "${DEMO_COMPOSE[@]}" up -d simulator >/dev/null
+fi
 echo "✓ simulator recreated with FAULT_MODE=$MODE"
+if [ -n "$SIMULATOR_RUN_ID" ]; then
+  echo "  simulator run_id: $SIMULATOR_RUN_ID"
+fi
 echo "  (allow ~10-15s for the new run's telemetry to reach the twin / pipeline before asserting)"
 
 # A `normal` reset must also clear anything the P0 demo DIRECTOR injected
@@ -57,9 +70,37 @@ echo "  (allow ~10-15s for the new run's telemetry to reach the twin / pipeline 
 # DEMO_CONTROLS is off (403), both states in which no director rows can be fresh.
 if [ "$MODE" = "normal" ]; then
   API_BASE="${API_BASE:-http://localhost:8000}"
-  if curl -sf -X POST "$API_BASE/api/demo/scenario" \
+  director_response=""
+  if director_response=$(curl -sf --connect-timeout 2 --max-time 10 -X POST \
+      "$API_BASE/api/demo/scenario" \
       -H 'content-type: application/json' \
-      -d '{"mode":"normal","target":"P-2"}' >/dev/null 2>&1; then
+      -d '{"mode":"normal","target":"P-2"}' 2>/dev/null); then
     echo "✓ demo director reset (P-2 window steered healthy)"
+    if [ "${DEMO_SCENARIO_REQUIRE_DIRECTOR_RESET:-0}" = "1" ]; then
+      if ! director_run_id=$(python3 - "$director_response" <<'PY'
+import json
+import sys
+
+body = json.loads(sys.argv[1])
+run_id = body.get("run_id")
+valid = (
+    body.get("mode") == "normal"
+    and body.get("target") == "P-2"
+    and isinstance(run_id, str)
+    and bool(run_id)
+)
+if not valid:
+    raise SystemExit(1)
+print(run_id)
+PY
+      ); then
+        echo "✗ demo director reset returned an invalid normal/P-2 response" >&2
+        exit 1
+      fi
+      echo "DEMO_DIRECTOR_RESET_RUN_ID=$director_run_id"
+    fi
+  elif [ "${DEMO_SCENARIO_REQUIRE_DIRECTOR_RESET:-0}" = "1" ]; then
+    echo "✗ demo director reset failed; refusing to claim a POC-ready baseline" >&2
+    exit 1
   fi
 fi

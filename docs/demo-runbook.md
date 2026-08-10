@@ -10,23 +10,27 @@ Swagger `http://localhost:8000/docs`.
 
 ---
 
-## 0. Stack readiness (once, ~2–3 min)
+## 0. One-command POC readiness + demo director (once, ~2–3 min)
 
 ```bash
-make demo-preflight          # brings the stack up, waits healthy, checks every scored surface
+make demo-poc                # preflight + normal director baseline + fresh committed traffic
 ```
-It must end with **`✓ DEMO READY`**. If not, it prints which surface failed. Preflight warms
-the **existing** stack — volumes are preserved, so it is not a cold start by itself. A **true
+It must end with **`✓ POC READY`**. It brings the stack up, checks every scored surface, strictly
+resets the P-2 demo director to normal, correlates the active run ID to that exact reset, assigns the
+normal simulator a fresh traceable run ID, and waits for a source-`MQTT` committed row from that
+exact run. It does not trigger
+a scored fault. If it fails, use `make demo-preflight` for the
+surface-by-surface diagnosis; never continue from a partial readiness result.
+
+This command warms the **existing** stack — volumes are preserved, so it is not a cold start. A **true
 cold start** (fresh volumes → re-seed → re-backfill) is
-`make demo-down CONFIRM_VOLUME_RESET=1` **then** `make demo-preflight` — the confirmation is
+`make demo-down CONFIRM_VOLUME_RESET=1` **then** `make demo-poc` — the confirmation is
 required because that step destroys the database volumes. To run the whole automated gate instead (all 16 items in a real
 browser): `make demo-e2e`.
 
 Reset the fault mode any time with `make demo-scenario MODE=normal`.
 
----
-
-## 0b. The demo director — สาธิตเหตุการณ์ (P0, landed 2026-08-03)
+### Demo director controls — สาธิตเหตุการณ์ (P0, landed 2026-08-03)
 
 The simulator round-robins all 238 devices (~48 s per device), so a fault used to take up to
 a minute to become visible. The **demo-scenario API** injects it for **P-2 on command**
@@ -62,7 +66,7 @@ instead — from the twin screen or curl — and the transitions land in seconds
   control is unauthenticated, like every other write surface of this local demo
   (feedback, DLQ browsing). Do not enable `DEMO_CONTROLS` on anything network-shared.
 
-This retires the cold-start timing constraint below: on a warm stack, press
+After `make demo-poc`, press
 **คืนสู่สภาวะปกติ** then **จำลองแรงดันตก** and demonstrate the whole twin arc on cue.
 
 ---
@@ -92,8 +96,8 @@ ordered rows.
 |---|---|---|---|---|
 | 2.1 (5) | click the **ขยายเข้า / ออก** zoom buttons | the SVG schematic | it scales crisply (vector, `viewBox` changes; never blurs) | reset-view button |
 | 2.2 (5) | (live) | device symbols update from the socket | statuses match the live model, no page refresh needed | — |
-| 2.3 (10) | press **จำลองอุปกรณ์เสื่อมสภาพ** (§0b), then click pump **P-2** | its symbol shape + the SEC card | shape-coded status (not colour alone); **SEC in kWh/m³ with its derivation** (กำลังไฟฟ้า ÷ อัตราการไหล, timestamps, pair skew) + SIMULATED marker — the injection lays a fresh pair so the value is computable on cue, and the card refreshes as the status changes; with no recent scenario the live pair can honestly read "—" | **คืนสู่สภาวะปกติ** |
-| 2.4 (10) | trigger a drop (§0b), then click the **พื้นที่แรงดันต่ำจำลอง** footprint (or a highlighted pipe) | the affected-customer **drawer** | exactly **200 ราย** (SIMULATED IMPACT, 140 / 35 / 25 mix), 25-row pages (8 pages), a type filter that never changes the 200 headline, and a row's synthetic account / meter / type / scenario address + **12** monthly readings | trigger **normal** — the footprint clears and the drawer closes |
+| 2.3 (10) | press **จำลองอุปกรณ์เสื่อมสภาพ** (§0), then click pump **P-2** | its symbol shape + the SEC card | shape-coded status (not colour alone); **SEC in kWh/m³ with its derivation** (กำลังไฟฟ้า ÷ อัตราการไหล, timestamps, pair skew) + SIMULATED marker — the injection lays a fresh pair so the value is computable on cue, and the card refreshes as the status changes; with no recent scenario the live pair can honestly read "—" | **คืนสู่สภาวะปกติ** |
+| 2.4 (10) | trigger a drop (§0), then click the **พื้นที่แรงดันต่ำจำลอง** footprint (or a highlighted pipe) | the affected-customer **drawer** | exactly **200 ราย** (SIMULATED IMPACT, 140 / 35 / 25 mix), 25-row pages (8 pages), a type filter that never changes the 200 headline, and a row's synthetic account / meter / type / scenario address + **12** monthly readings | trigger **normal** — the footprint clears and the drawer closes |
 | 2.5 (5) | open the repo in the IDE | `web/src/features/twin/twin.config.ts` + `DeviceSymbol.tsx`, `PipeEdge.tsx`, `ProcessSchematic.tsx` | one config file + ≥ 3 components | — |
 
 > **✔ Demo-data tuning (2.2 / 2.4), PR-7 — landed 2026-08-01.** Pump **P-2 now backfills to
@@ -105,11 +109,11 @@ ordered rows.
 > `PIPE-P2-TANK` and lists affected customers (2.4). A single below-band reading classifies at most as
 > `warning` by design (`api/app/bands.py`); the red symbol is the health path, not the band path.
 >
-> **⚠ Cold-start matters — unless you use the demo director (§0b).** The live scoring window
+> **⚠ Cold-start matters — unless you use the demo director (§0).** The live scoring window
 > averages every reading in a clock-hour, so the *backfilled* P-2 reads red only near a true cold
 > start. On a warm stack, either run **`make demo-down CONFIRM_VOLUME_RESET=1`** then
-> **`make demo-preflight`**, or simply
-> press **จำลองแรงดันตก** on the twin (§0b) — it steers the window deterministically at any stack age.
+> **`make demo-poc`**, or simply
+> press **จำลองแรงดันตก** on the twin (§0) — it steers the window deterministically at any stack age.
 
 > **Affected customers (2.4) — the 200-account Map Ta Phut set (PR-I).** The seed now lands exactly
 > **200 SIMULATED** Map Ta Phut / Ban Chang service accounts (140 / 35 / 25 type mix, 2,400 monthly
@@ -169,7 +173,7 @@ substitutes synthetic lines.
 
 Use these playbooks when rehearsing, training a second operator, or presenting to evaluators. The
 topic tables above remain the fast index; the sections below are the complete operating contract.
-Before starting, run `make demo-preflight`, keep the candidate checkout unchanged, use a dedicated
+Before starting, run `make demo-poc`, keep the candidate checkout unchanged, use a dedicated
 browser profile with no personal tabs or credentials, and create an absolute evidence directory
 outside the worktree. A true cold reset is never implicit and still requires fresh authorization.
 
@@ -180,7 +184,7 @@ requires DevTools, IDE, Swagger, or human-visible proof.
 
 ### Playbook 1.1 — MQTT connection and continuous committed ingest (5 pts)
 
-**Prerequisites** — `make demo-preflight` ends `✓ DEMO READY`; `/pipeline` is open; the connection
+**Prerequisites** — `make demo-poc` ends `✓ POC READY`; `/pipeline` is open; the connection
 pill is green/`CONNECTED`; the normal simulator is running; no scenario injection is active.
 
 **Operator steps**
@@ -257,7 +261,7 @@ elapsed time exceeds 30,000 ms; the page reloads; or the broker remains stopped 
 
 **Reset / recovery** — A successful script run returns with the broker available. A nonzero exit does
 **not** guarantee recovery: explicitly verify Mosquitto is running and healthy, restart only that
-service if needed, run `make demo-preflight`, then repeat from a new watermark.
+service if needed, run `make demo-poc`, then repeat from a new watermark.
 
 **Evidence to retain** — Full terminal transcript, before/outage/recovered screenshots or continuous
 video, committed watermarks, evaluator-measured milliseconds, optional script transcript, Compose
@@ -905,7 +909,7 @@ make demo-e2e     # runs all 16 items in a real browser against the live stack (
 Green corroborates that every scored implementation path is wired and demonstrable under the
 automated predicates. It does not replace literal DevTools/IDE/Swagger evidence, an independent
 operator rehearsal, or primary-TOR interpretation. Spec ids map 1:1 to the rows above
-(`e2e/tests/topic{1,2,3}-*.spec.ts`); the demo-director transition arc of §0b is verified by
+(`e2e/tests/topic{1,2,3}-*.spec.ts`); the demo-director transition arc of §0 is verified by
 `e2e/tests/scenario-transitions.spec.ts`. See `e2e/README.md`.
 
 ## Gate A1 acceptance and Gate A2 exact-SHA closure

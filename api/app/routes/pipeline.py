@@ -12,15 +12,18 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Query, Request
 
-from ..db import conservation_totals
+from ..db import conservation_totals, mqtt_run_telemetry_count
 
 router = APIRouter(prefix="/api/pipeline", tags=["pipeline"])
 
 
 @router.get("/status", summary="Live MQTT subscriber status (demo item 1.2)")
-def pipeline_status(request: Request) -> dict[str, Any]:
+def pipeline_status(
+    request: Request,
+    mqtt_run_id: str | None = Query(default=None, min_length=1, max_length=128),
+) -> dict[str, Any]:
     """Current subscriber state, connection counters, and queue pressure."""
     status = getattr(request.app.state, "pipeline_status", None)
     if status is None:
@@ -43,10 +46,18 @@ def pipeline_status(request: Request) -> dict[str, Any]:
 
     # Conservation, exposed rather than merely asserted in a test: every delivery became
     # exactly one telemetry row or one dead letter. Reported over ALL runs, so it reflects
-    # what is actually in the database rather than a run the judge cannot see.
+    # what is actually in the database rather than a run the judge cannot see. When the POC-ready
+    # gate supplies its freshly assigned simulator run id, the extra source-and-run-scoped count
+    # proves that this exact post-reset MQTT producer committed at least one row; queued older
+    # messages and direct DEMO/BACKFILL writes cannot satisfy it.
     pool = getattr(request.app.state, "pool", None)
     if pool is not None:
         counts = conservation_totals(pool)
         counts["holds"] = counts["ledger"] == counts["telemetry"] + counts["dead_letter"]
         snapshot["conservation"] = counts
+        if mqtt_run_id is not None:
+            snapshot["mqtt_run"] = {
+                "run_id": mqtt_run_id,
+                "telemetry": mqtt_run_telemetry_count(pool, mqtt_run_id),
+            }
     return snapshot
