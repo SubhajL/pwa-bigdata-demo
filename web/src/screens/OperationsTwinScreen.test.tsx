@@ -7,7 +7,7 @@
  *
  * Authored by Claude; the implementer must not modify this file (DREP §10).
  */
-import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import axe from "axe-core";
 
@@ -47,6 +47,16 @@ const IMPACT: ImpactResponse = {
   count: 2,
   simulated: true,
 };
+const EQUIPMENT = {
+  total: 10,
+  simulated: true,
+  equipment: Array.from({ length: 10 }, (_, index) => ({
+    asset_id: index === 0 ? "P-2" : index === 1 ? "V-9" : `DEMO-${index + 1}`,
+    kind: index % 2 === 0 ? "pump" : "sensor",
+    status: index === 0 ? "critical" : "normal",
+    simulated: true,
+  })),
+};
 
 let sockets: FakeSocket[] = [];
 class FakeSocket {
@@ -72,6 +82,9 @@ function stubFetch(
     impact?: ImpactResponse;
     emptyTopo?: boolean;
     failTopo?: boolean;
+    equipment?: unknown;
+    failEquipment?: boolean;
+    failImpact?: boolean;
     demo?: { enabled: boolean; active_run_id: string | null; simulated: boolean };
   } = {},
 ): void {
@@ -84,8 +97,15 @@ function stubFetch(
       return json(overrides.emptyTopo ? { ...TOPOLOGY, devices: [], pipes: [], nodes: [] } : TOPOLOGY);
     }
     if (url.includes("/api/twin/bands")) return json(BANDS);
+    if (url.includes("/api/twin/equipment-status")) {
+      if (overrides.failEquipment) return Promise.resolve(new Response("nope", { status: 503 }));
+      return json(overrides.equipment ?? EQUIPMENT);
+    }
     if (url.includes("/api/twin/sec/")) return json(overrides.sec ?? SEC);
-    if (url.includes("/api/twin/impact/")) return json(overrides.impact ?? IMPACT);
+    if (url.includes("/api/twin/impact/")) {
+      if (overrides.failImpact) return Promise.resolve(new Response("nope", { status: 503 }));
+      return json(overrides.impact ?? IMPACT);
+    }
     // The generic {} fallback below keeps the demo panel HIDDEN in every other test —
     // its probe requires a well-formed `{enabled: true}` before rendering anything.
     if (url.includes("/api/demo/scenario") && overrides.demo) return json(overrides.demo);
@@ -164,15 +184,37 @@ describe("R3/R5 — a live frame updates a device with no refetch; per-signal + 
   });
 });
 
+describe("Equipment Status Demo", () => {
+  it("renders the API-owned ten-device bento and pulses its critical tile", async () => {
+    stubFetch();
+    await mountLoaded();
+    expect(await screen.findByTestId("equipment-total")).toHaveTextContent("10");
+    expect(screen.getAllByTestId("equipment-bento-tile")).toHaveLength(10);
+    expect(screen.getByTestId("equipment-P-2")).toHaveClass("critical-blink");
+  });
+
+  it.each([
+    ["HTTP failure", { failEquipment: true }],
+    ["non-ten response", { equipment: { ...EQUIPMENT, total: 9, equipment: EQUIPMENT.equipment.slice(0, 9) } }],
+  ])("fails visibly instead of contradicting the fixed total on %s", async (_label, overrides) => {
+    stubFetch(overrides);
+    await mountLoaded();
+    expect(await screen.findByTestId("equipment-status-unavailable")).toBeVisible();
+    expect(screen.queryByTestId("equipment-total")).toBeNull();
+    expect(screen.queryAllByTestId("equipment-bento-tile")).toHaveLength(0);
+  });
+});
+
 describe("R8 — pressure DROP highlights the pipe and lists customers; a spike does not", () => {
   it("a below-band pressure frame fetches impact and highlights the outgoing pipe", async () => {
     stubFetch();
     await mountLoaded();
     act(() => sockets[0].open());
     act(() => sockets[0].send({ kind: "status", asset_id: "P-2", status: "warning", signal: "pressure_bar", value: 1.0 }));
-    // The affected-customer count comes from the API response (this test's mock supplies 2),
-    // never the Stitch mockup's fabricated 1,204. (The live API is now the 200/80 MTP set; PR-J.)
-    expect(await screen.findByText("SIM-MTP-00001")).toBeInTheDocument();
+    // The alert carries only the API count; identities stay hidden until explicit detail click.
+    const alert = await screen.findByRole("alertdialog");
+    expect(alert).toHaveTextContent(/ผู้ใช้น้ำที่ได้รับผลกระทบ 2 ราย/);
+    expect(screen.queryByText("SIM-MTP-00001")).toBeNull();
     expect(screen.queryByText(/1,?204/)).toBeNull();
     await waitFor(() => {
       expect(document.querySelector('[data-pipe="PIPE-P2-TANK"]')!.getAttribute("data-affected")).toBe("true");
@@ -184,8 +226,30 @@ describe("R8 — pressure DROP highlights the pipe and lists customers; a spike 
     await mountLoaded();
     act(() => sockets[0].open());
     act(() => sockets[0].send({ kind: "status", asset_id: "P-2", status: "warning", signal: "pressure_bar", value: 9.0 }));
-    // No drop → the panel stays in its "no pressure event" state.
-    await waitFor(() => expect(screen.getByText(/ไม่มีเหตุแรงดันตก/)).toBeInTheDocument());
+    // No drop → no perpetual customer-impact pane and no incident popup.
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(screen.queryByText(/ไม่มีเหตุแรงดันตก/)).toBeNull();
+    expect(screen.queryByText("ผู้ใช้น้ำที่ได้รับผลกระทบ")).toBeNull();
+  });
+
+  it("shows an impact-load error and retries the customer join for the active incident", async () => {
+    stubFetch({ failImpact: true });
+    await mountLoaded();
+    act(() => sockets[0].open());
+    act(() =>
+      sockets[0].send({
+        kind: "status",
+        asset_id: "P-2",
+        status: "warning",
+        signal: "pressure_bar",
+        value: 1.0,
+      }),
+    );
+    const alert = await screen.findByRole("alertdialog");
+    expect(await screen.findByText("ไม่สามารถโหลดรายละเอียดผลกระทบ")).toBeVisible();
+    stubFetch();
+    fireEvent.click(screen.getByRole("button", { name: "ลองโหลดรายชื่ออีกครั้ง" }));
+    expect(await within(alert).findByTestId("low-pressure-area")).toBeVisible();
   });
 });
 

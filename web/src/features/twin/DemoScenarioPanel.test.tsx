@@ -85,6 +85,7 @@ describe("enabled panel", () => {
     stubDemoFetch({ status: { enabled: true, active_run_id: "demo-anomaly-11aa22bb" } });
     render(<DemoScenarioPanel />);
     await screen.findByTestId("demo-scenario-panel");
+    expect(screen.getByText("Simulation Director")).toBeVisible();
     expect(screen.getByText("สาธิตเหตุการณ์")).toBeInTheDocument();
     expect(screen.getByText("SIMULATED")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /จำลองแรงดันตก/ })).toBeInTheDocument();

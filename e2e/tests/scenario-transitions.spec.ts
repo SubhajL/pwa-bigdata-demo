@@ -69,6 +69,11 @@ async function assertNotReloaded(page: Page): Promise<void> {
 async function resetToNormal(page: Page): Promise<void> {
   await postScenario("normal");
   await expect.poll(() => p2Dom(page), { timeout: 45_000 }).toBe("normal");
+  const recovery = page.getByRole("alertdialog");
+  if (await recovery.isVisible()) {
+    await expect(recovery).toContainText("กลับคืนสู่สภาวะปกติ");
+    await recovery.getByRole("button", { name: "OK" }).click();
+  }
 }
 
 test.beforeAll(async () => {
@@ -93,9 +98,9 @@ test("P0 — the scenario API is live, re-applies cleanly, and is traceable by r
 test("P1 — pressure_drop transitions the SAME loaded twin: band stage, pipes, customers, then model critical ≤30s", async ({ page }) => {
   await openTwin(page);
   await resetToNormal(page);
-  // No active drop: no highlighted pipe, the impact panel shows its placeholder.
+  // No active drop: no highlighted pipe and no perpetual impact pane or notice.
   expect(await page.locator('[data-affected="true"]').count()).toBe(0);
-  await expect(page.getByText("ไม่มีเหตุแรงดันตกในขณะนี้")).toBeVisible();
+  await expect(page.getByRole("alertdialog")).toHaveCount(0);
 
   // A MutationObserver records EVERY data-status the DOM passes through, so the brief
   // band-stage `warning` is captured even if a scoring cycle lands moments later.
@@ -116,13 +121,18 @@ test("P1 — pressure_drop transitions the SAME loaded twin: band stage, pipes, 
   await expect.poll(() => p2Dom(page), { timeout: 10_000 }).not.toBe("normal");
   expect(["warning", "critical"]).toContain(await p2Dom(page));
 
-  // The drop drives the impact join: outgoing pipes highlight, the seeded (SIMULATED) customers render.
+  // The drop drives the impact join: outgoing pipes highlight and a blinking summary opens.
+  // Customer identities remain hidden until the operator explicitly asks for them.
   // (Count, not toBeVisible: a horizontal SVG <line> has a zero-height bounding box,
   // which Playwright's visibility rule calls hidden even while it renders red on screen.)
   await expect
     .poll(() => page.locator('[data-affected="true"]').count(), { timeout: 15_000 })
     .toBeGreaterThan(0);
-  await expect(page.getByTestId("impact-customer").first()).toBeVisible({ timeout: 15_000 });
+  const alert = page.getByRole("alertdialog");
+  await expect(alert).toBeVisible({ timeout: 15_000 });
+  await expect(alert.getByTestId("pressure-alert-blink")).toHaveClass(/critical-blink/);
+  await expect(alert.getByTestId("low-pressure-area")).toBeVisible();
+  await expect(page.getByTestId("impact-customer")).toHaveCount(0);
 
   // Model stage: `critical` is unreachable from a pressure band frame, so observing it
   // is observing the scoring loop's health broadcast — within the item-3.3 budget,
@@ -164,7 +174,10 @@ test("P1 — normal recovers the same DOM: symbol back to normal, highlights and
   await expect.poll(() => p2Dom(page), { timeout: 30_000 }).toBe("normal");
   expect(Date.now() - resetAt, "recovery rendered within 30.000 s of the reset POST").toBeLessThanOrEqual(30_000);
   await expect.poll(() => page.locator('[data-affected="true"]').count(), { timeout: 15_000 }).toBe(0);
-  await expect(page.getByText("ไม่มีเหตุแรงดันตกในขณะนี้")).toBeVisible();
+  const recovery = page.getByRole("alertdialog");
+  await expect(recovery).toContainText("กลับคืนสู่สภาวะปกติ");
+  await recovery.getByRole("button", { name: "OK" }).click();
+  await expect(recovery).toHaveCount(0);
   await assertNotReloaded(page);
 });
 

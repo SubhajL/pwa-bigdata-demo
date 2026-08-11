@@ -264,6 +264,10 @@ describe("GisNetworkView", () => {
   it("creates one contextual map with attributed raster basemaps bounded to Rayong", async () => {
     renderView();
     const map = await mountedMap();
+    expect(screen.getByTestId("gis-network-view")).toHaveAttribute("data-map-size", "expanded");
+    expect(screen.getByTestId("gis-extent-legend")).toHaveTextContent(
+      /Map Ta Phut.*ปรับตามการซูม/,
+    );
     const style = map.options.style as {
       sources: Record<string, { type: string; tiles: string[]; attribution: string }>;
       layers: Array<{ id: string; layout?: { visibility?: string } }>;

@@ -12,6 +12,7 @@ import type {
   BandsResponse,
   DemoCustomerDetail,
   DeviceLiveState,
+  EquipmentStatusResponse,
   GisManifest,
   GisNetwork,
   GisScope,
@@ -32,6 +33,10 @@ export function fetchTopology(signal?: AbortSignal): Promise<TwinTopology> {
 
 export function fetchBands(signal?: AbortSignal): Promise<BandsResponse> {
   return getJson<BandsResponse>("/api/twin/bands", { signal });
+}
+
+export function fetchEquipmentStatus(signal?: AbortSignal): Promise<EquipmentStatusResponse> {
+  return getJson<EquipmentStatusResponse>("/api/twin/equipment-status", { signal });
 }
 
 export function fetchSec(assetId: string, signal?: AbortSignal): Promise<SecResponse> {

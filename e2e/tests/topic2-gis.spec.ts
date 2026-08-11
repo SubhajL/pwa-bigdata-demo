@@ -190,9 +190,9 @@ test("renderer regression — a browser-queryable pipe is required for readiness
   await expect(view).toHaveAttribute("data-basemap", "street");
   await expect(page.getByRole("radio", { name: "Street" })).toBeChecked();
   await expect(page.getByRole("link", { name: /OpenStreetMap contributors/ })).toBeVisible();
-  for (const layer of ["Pumps", "Tanks", "Valves", "Service zones"]) {
-    await expect(page.getByRole("checkbox", { name: new RegExp(layer) })).toBeDisabled();
-  }
+  const basemapControls = page.getByRole("radiogroup", { name: "Basemap" });
+  await expect(basemapControls.getByRole("checkbox")).toHaveCount(0);
+  await expect(basemapControls.getByRole("radio")).toHaveCount(4);
   await page.getByRole("radio", { name: "Satellite" }).click();
   await expect(view).toHaveAttribute("data-basemap", "satellite");
   await expect(page.getByRole("link", { name: /Source: Esri/ })).toBeVisible();
@@ -240,7 +240,8 @@ test.describe("real-bundle proofs (PIPE_GIS_ENABLED=1)", () => {
       "data-bound-pipe",
       String(manifest.demo_binding.pipe_id),
     );
-    await expect(page.getByTestId("twin-provenance-legend")).toBeVisible();
+    await expect(page.getByTestId("gis-extent-legend")).toContainText("ปรับตามการซูม");
+    await expect(view).toHaveAttribute("data-map-size", "expanded");
   });
 
   test("2.1b — focus loads first; the audited 9,273-pipe Rayong scope is lazy and cached", async ({ page }) => {
@@ -283,24 +284,15 @@ test.describe("real-bundle proofs (PIPE_GIS_ENABLED=1)", () => {
     await expect(page.getByText(/Shapefile proximity does not establish hydraulic connectivity/)).toBeVisible();
   });
 
-  test("2.3 — simulated live SEC and the official 0.54 reference stay unmistakably separate", async ({ page }) => {
+  test("2.3 — GIS keeps the live SEC concise while the official reference remains API-owned", async ({ page }) => {
     const manifest = await apiJson<GisManifestLite>("/api/twin/gis/manifest");
     expect(manifest.energy_reference.value_kwh_per_m3).toBe(0.54);
     expect(manifest.energy_reference.scope).toBe("system-wide");
     await openGisTab(page);
-    const official = page.getByTestId("energy-official-reference");
-    await expect(official).toContainText("0.54");
-    await expect(official).toContainText("East Water");
-    await expect(official).toContainText("2025");
-    await expect(official).toContainText("ทั้งระบบ");
-    await expect(official).toContainText("ไม่ใช่ค่าของสถานีมาบตาพุด");
-    // The SIMULATED badge scopes the LIVE value only — the official figure is not
-    // simulated and must not sit under that marker.
-    await expect(official).not.toContainText("SIMULATED");
-    const live = page.getByTestId("energy-sec-live");
+    const live = page.getByTestId("sec-card");
     await expect(live).toBeVisible();
-    await expect(live).toContainText("จำลอง");
     await expect(live).toContainText("SIMULATED");
+    await expect(page.getByTestId("energy-official-reference")).toHaveCount(0);
   });
 
   test("2.2/2.4 — an injected drop highlights the bound REAL pipe on the SAME page; recovery clears it", async ({ page }) => {
@@ -321,12 +313,14 @@ test.describe("real-bundle proofs (PIPE_GIS_ENABLED=1)", () => {
         timeout: 40_000,
       });
       await expect(marker).toHaveAttribute("data-status", /warning|critical/);
-      // The affected-customer panel stays visibly SIMULATED next to the real geometry. Match the
-      // panel CardTitle EXACTLY: PR-J's "ดูรายชื่อผู้ใช้น้ำที่ได้รับผลกระทบ" drawer button contains
-      // this phrase, so a substring getByText resolves to 2 elements once MTP impact is enabled.
-      await expect(page.getByText("ผู้ใช้น้ำที่ได้รับผลกระทบ", { exact: true })).toBeVisible();
+      const alert = page.getByRole("alertdialog");
+      await expect(alert).toBeVisible();
+      await expect(alert.getByTestId("low-pressure-area")).toBeVisible();
+      await expect(page.getByTestId("impact-customer")).toHaveCount(0);
       await postScenario("normal");
       await expect(view).toHaveAttribute("data-highlighted-pipes", "", { timeout: 60_000 });
+      await expect(alert).toContainText("กลับคืนสู่สภาวะปกติ");
+      await alert.getByRole("button", { name: "OK" }).click();
       const sameDocument = await page.evaluate(
         () => (window as unknown as { __gisSameDocument?: boolean }).__gisSameDocument,
       );
@@ -342,20 +336,44 @@ test.describe("real-bundle proofs (PIPE_GIS_ENABLED=1)", () => {
     }
   });
 
-  test("2.5 — the marker opens the bound pipe's REAL attributes with the simulated pairing declared", async ({ page }) => {
+  test("2.2b — the on-screen Simulation Director carries pressure-drop state into GIS", async ({ page }) => {
+    try {
+      await postScenario("normal");
+      await page.goto("/operations");
+      await expect(page.getByText("เชื่อมต่อแล้ว")).toBeVisible({ timeout: 15_000 });
+      await page.getByRole("button", { name: "จำลองแรงดันตก" }).click();
+      await expect(page.getByTestId("demo-run-id")).toHaveText(/demo-pressure_drop-/, {
+        timeout: 10_000,
+      });
+      const alert = page.getByRole("alertdialog");
+      await expect(alert).toBeVisible();
+      await alert.getByRole("button", { name: "รับทราบ" }).click();
+      await page.getByRole("tab", { name: /แผนที่ GIS มาบตาพุด/ }).click();
+      const view = page.getByTestId("gis-network-view");
+      await expect(view).toHaveAttribute("data-map-ready", "true", { timeout: 20_000 });
+      const bound = await view.getAttribute("data-bound-pipe");
+      expect(bound).not.toBeNull();
+      await expect(view).toHaveAttribute("data-highlighted-pipes", bound ?? "!", {
+        timeout: 40_000,
+      });
+      await expect(view).toHaveAttribute("data-impact-zone", "true", { timeout: 40_000 });
+      await expect(view.locator("canvas")).toBeVisible();
+    } finally {
+      await postScenario("pressure_drop");
+    }
+  });
+
+  test("2.5 — the marker selects the bound pipe directly on the expanded map", async ({ page }) => {
     await openGisTab(page);
     const view = page.getByTestId("gis-network-view");
     await expect(view).toBeVisible();
     await page.getByTestId("gis-device-marker").click();
-    const details = page.getByTestId("gis-pipe-details");
-    await expect(details).toContainText("ข้อมูลจริง");
     const bound = await page.getByTestId("gis-network-view").getAttribute("data-bound-pipe");
     await expect(view).toHaveAttribute("data-selected-pipe", bound ?? "!");
-    await expect(details.getByTestId("gis-pipe-pipe-id")).toContainText(bound ?? "!");
-    await expect(details).toContainText("การจับคู่จำลอง");
+    await expect(page.getByTestId("gis-pipe-details")).toHaveCount(0);
   });
 
-  test("2.5b (PR-J) — during a drop the marker shows details WITHOUT opening the impact drawer", async ({ page }) => {
+  test("2.5b (PR-J) — during a drop the marker selects the pipe WITHOUT opening customer detail", async ({ page }) => {
     // QCHECK round 3/4 HIGH: while its bound pipe is highlighted, the marker must stay a
     // details-only affordance — a click (and a keyboard Enter) must NOT open the drawer.
     await openGisTab(page);
@@ -364,9 +382,14 @@ test.describe("real-bundle proofs (PIPE_GIS_ENABLED=1)", () => {
     try {
       await postScenario("pressure_drop"); // bound pipe becomes highlighted
       await expect(marker).toHaveAttribute("data-status", /warning|critical/, { timeout: 40_000 });
+      const alert = page.getByRole("alertdialog");
+      await expect(alert).toBeVisible();
+      await alert.getByRole("button", { name: "รับทราบ" }).click();
       await marker.click();
-      await expect(page.getByTestId("gis-pipe-details")).toContainText("ข้อมูลจริง");
-      await expect(page.getByTestId("impact-drawer")).toHaveCount(0); // details, NOT the drawer
+      const view = page.getByTestId("gis-network-view");
+      const bound = await view.getAttribute("data-bound-pipe");
+      await expect(view).toHaveAttribute("data-selected-pipe", bound ?? "!");
+      await expect(page.getByTestId("impact-drawer")).toHaveCount(0);
       await marker.press("Enter"); // keyboard path takes the same route
       await expect(page.getByTestId("impact-drawer")).toHaveCount(0);
     } finally {
@@ -392,12 +415,15 @@ test.describe("real-bundle proofs (PIPE_GIS_ENABLED=1)", () => {
       const drawer = page.getByTestId("impact-drawer");
       await expect(drawer.getByTestId("impact-count")).toContainText("200");
       await expect(drawer.getByText(/SIMULATED IMPACT/i)).toBeVisible();
-      // The provenance stays honestly separated: REAL geometry (the legend) beside SIMULATED impact.
-      await expect(page.getByTestId("twin-provenance-legend")).toBeVisible();
+      // The map keeps its geographic-extent explanation beside the SIMULATED impact detail.
+      await expect(page.getByTestId("gis-extent-legend")).toContainText("Map Ta Phut");
       await drawer.getByTestId("customer-close").click();
       await postScenario("normal");
       await expect(page.getByTestId("low-pressure-area")).toHaveCount(0, { timeout: 60_000 });
       await expect(page.getByTestId("impact-drawer")).toHaveCount(0);
+      const recovery = page.getByRole("alertdialog");
+      await expect(recovery).toContainText("กลับคืนสู่สภาวะปกติ");
+      await recovery.getByRole("button", { name: "OK" }).click();
     } finally {
       await postScenario("pressure_drop");
       await expect(marker).toHaveAttribute("data-status", /warning|critical/, { timeout: 60_000 });

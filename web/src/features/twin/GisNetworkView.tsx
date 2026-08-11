@@ -90,7 +90,7 @@ export function GisNetworkView({
   const [mapFailed, setMapFailed] = useState(false);
   const [basemap, setBasemap] = useState<BasemapId>("street");
   const [basemapFallbackReason, setBasemapFallbackReason] = useState<string | null>(null);
-  const [layerVisibility, setLayerVisibility] = useState<LayerVisibility>(
+  const [layerVisibility] = useState<LayerVisibility>(
     DEFAULT_LAYER_VISIBILITY,
   );
   // Source-loaded PAYLOAD proof: once MapLibre reports the source loaded, publish the exact number
@@ -387,6 +387,7 @@ export function GisNetworkView({
   return (
     <div
       data-testid="gis-network-view"
+      data-map-size="expanded"
       data-bound-pipe={manifest.demo_binding.pipe_id}
       data-highlighted-pipes={highlightedPipeIds.join(",")}
       data-selected-pipe={selectedPipeId ?? ""}
@@ -405,7 +406,7 @@ export function GisNetworkView({
       data-impact-zone={impactZone != null}
       data-source-payload-rows={sourcePayloadRowCount ?? ""}
       data-rendered-features={renderedFeatureCount ?? ""}
-      className="relative h-[560px] w-full overflow-hidden rounded-lg border border-outline-variant"
+      className="relative h-[640px] w-full overflow-hidden rounded-lg border border-outline-variant xl:h-[720px]"
     >
       <div
         ref={containerRef}
@@ -438,7 +439,7 @@ export function GisNetworkView({
         )}
       <div
         data-testid="gis-layer-controls-scroll"
-        className="absolute left-2 top-2 z-10 max-h-[500px] w-[min(20rem,calc(100%-5rem))] overflow-auto shadow-popover"
+        className="absolute left-2 top-2 z-10 max-w-[calc(100%-7rem)] shadow-popover"
       >
         <GisLayerControls
           basemap={basemap}
@@ -447,11 +448,6 @@ export function GisNetworkView({
             setBasemap(next);
             setBasemapFallbackReason(null);
           }}
-          layerVisibility={layerVisibility}
-          onLayerVisibilityChange={(layerId, visible) => {
-            setLayerVisibility((current) => ({ ...current, [layerId]: visible }));
-          }}
-          sourceFingerprint={manifest.source.fingerprint_sha256}
           basemapFallbackReason={basemapFallbackReason}
         />
       </div>
@@ -469,6 +465,12 @@ export function GisNetworkView({
       >
         Fit / Reset
       </button>
+      <p
+        data-testid="gis-extent-legend"
+        className="absolute bottom-9 left-2 max-w-[min(32rem,calc(100%-1rem))] rounded-md bg-surface-container-lowest/90 px-2 py-1 text-[11px] text-on-surface-variant shadow-sm"
+      >
+        กรอบประสีน้ำเงิน = ขอบเขตชุดข้อมูล Map Ta Phut · เป็นขอบเขตทางภูมิศาสตร์และปรับตามการซูม
+      </p>
       <p
         data-testid="gis-feature-status"
         className="absolute bottom-2 left-2 rounded-md bg-surface-container-lowest/90 px-2 py-1 text-[11px] text-on-surface shadow-sm"

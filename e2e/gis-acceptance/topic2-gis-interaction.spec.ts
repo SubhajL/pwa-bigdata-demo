@@ -177,9 +177,8 @@ test("Topic 2 GIS interaction and performance acceptance", async ({ page }) => {
     checks.resize_1920x1080 = true;
 
     await page.getByTestId("gis-device-marker").click();
-    const details = page.getByTestId("gis-pipe-details");
-    await expect(details).toContainText("P-2");
-    await expect(details.getByTestId("gis-pipe-pipe-id")).toContainText(String(manifest.demo_binding.pipe_id));
+    await expect(view).toHaveAttribute("data-selected-pipe", String(manifest.demo_binding.pipe_id));
+    await expect(page.getByTestId("gis-pipe-details")).toHaveCount(0);
     await wheel(canvas, page, -280);
     await drag(canvas, page, 62, -36);
     const incidentCamera = await readCamera(view);
@@ -196,6 +195,9 @@ test("Topic 2 GIS interaction and performance acceptance", async ({ page }) => {
     await expect(view).toHaveAttribute("data-impact-zone", "false", { timeout: 60_000 });
     await expect(page.getByTestId("low-pressure-area")).toHaveCount(0);
     await expect(page.getByTestId("impact-drawer")).toHaveCount(0);
+    const recovery = page.getByRole("alertdialog");
+    await expect(recovery).toContainText("กลับคืนสู่สภาวะปกติ");
+    await recovery.getByRole("button", { name: "OK" }).click();
     await expect.poll(async () => cameraDistance(await readCamera(view), incidentCamera)).toBeLessThan(0.001);
     await expect(canvas).toHaveAttribute("data-acceptance-canvas-identity", "original-webgl-canvas");
     await expect.poll(() => paintedCanvasPixels(page)).toBeGreaterThan(50);

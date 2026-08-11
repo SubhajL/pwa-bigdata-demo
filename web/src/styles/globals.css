@@ -152,6 +152,20 @@ body {
   animation: twin-flow-travel 1.4s linear infinite;
 }
 
+@keyframes critical-blink {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0.58;
+  }
+}
+
+/* Operator-attention motion uses the shared duration token and the global reduced-motion guard. */
+.critical-blink {
+  animation: critical-blink var(--anim-slow) var(--ease-standard) infinite alternate;
+}
+
 @media (prefers-reduced-motion: reduce) {
   /* Zeroes BOTH transition and animation. A block that names only one leaves half the
    * motion alive, which is the failure tokens.test.ts checks for. */
