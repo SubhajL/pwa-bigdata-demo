@@ -463,6 +463,23 @@ class TwinTopology(BaseModel):
     simulated: bool = True
 
 
+class EquipmentStatusItem(BaseModel):
+    """One real roster identity with its latest simulated demo-health status."""
+
+    asset_id: str
+    kind: DeviceKind
+    status: TwinStatus = "nodata"
+    simulated: bool = True
+
+
+class EquipmentStatusResponse(BaseModel):
+    """The fixed-size operator-demo roster rendered by the equipment bento."""
+
+    total: int
+    equipment: list[EquipmentStatusItem] = Field(default_factory=list)
+    simulated: bool = True
+
+
 class TypeBreakdown(BaseModel):
     """Distinct affected accounts per PWA top-level customer type (PR-I, item 2.4).
 

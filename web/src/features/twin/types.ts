@@ -55,6 +55,19 @@ export interface TwinTopology {
   readonly simulated: boolean;
 }
 
+export interface EquipmentStatusItem {
+  readonly asset_id: string;
+  readonly kind: "pump" | "motor" | "valve" | "sensor";
+  readonly status: TwinStatus;
+  readonly simulated: boolean;
+}
+
+export interface EquipmentStatusResponse {
+  readonly total: number;
+  readonly equipment: readonly EquipmentStatusItem[];
+  readonly simulated: boolean;
+}
+
 export interface SignalBand {
   readonly low: number;
   readonly high: number;

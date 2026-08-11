@@ -203,7 +203,7 @@ describe("PR-J — clickable low-pressure impact (R14/R19/R20)", () => {
     expect(screen.getAllByTestId("meter-reading-row")).toHaveLength(12);
   });
 
-  it("T7d (R12): recovery closes the drawer and clears the footprint", async () => {
+  it("T7d (R12): recovery closes detail and shows an acknowledged normal-state popup", async () => {
     stubFetch();
     const socket = await mountDropped();
     fireEvent.click(screen.getByTestId("low-pressure-area"));
@@ -211,6 +211,9 @@ describe("PR-J — clickable low-pressure impact (R14/R19/R20)", () => {
     act(() => socket.send(RECOVER));
     await waitFor(() => expect(screen.queryByTestId("impact-drawer")).toBeNull());
     expect(screen.queryByTestId("low-pressure-area")).toBeNull();
+    expect(screen.getByText("กลับคืนสู่สภาวะปกติ")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "OK" }));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
   });
 
   it.each([

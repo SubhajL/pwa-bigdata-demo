@@ -247,6 +247,7 @@ function stubFetch(
     gate?: Promise<void>;
     /** Return the enriched 200-account impact (+ impact-zone) — for the PR-J drawer bridge. */
     enrichedImpact?: boolean;
+    demoEnabled?: boolean;
   } = {},
 ): string[] {
   let gisAttempts = 0;
@@ -304,7 +305,7 @@ function stubFetch(
       });
     }
     if (url.includes("/api/demo/scenario")) {
-      return json({ enabled: false, active_run_id: null, simulated: true });
+      return json({ enabled: gis.demoEnabled === true, active_run_id: null, simulated: true });
     }
     return json({});
   });
@@ -360,14 +361,20 @@ describe("OperationsTwinScreen GIS view", () => {
     expect(screen.queryByTestId("gis-network-view")).toBeNull();
   });
 
-  it("renders the verified bundle: map, provenance legend, energy card, bound-pump SEC", async () => {
-    stubFetch();
+  it("keeps normal GIS focused on the expanded map, SEC, and Simulation Director", async () => {
+    stubFetch({ demoEnabled: true });
     await openGisView();
     await waitFor(() => expect(screen.getByTestId("gis-network-view")).toBeInTheDocument());
-    expect(screen.getByTestId("twin-provenance-legend")).toBeInTheDocument();
-    expect(screen.getByTestId("energy-official-reference")).toHaveTextContent("0.54");
+    expect(screen.getByTestId("gis-layout")).toHaveClass(
+      "lg:grid-cols-[minmax(0,3fr)_minmax(18rem,1fr)]",
+    );
+    expect(screen.getByText("Simulation Director")).toBeVisible();
+    expect(screen.queryByTestId("twin-provenance-legend")).toBeNull();
+    expect(screen.queryByTestId("energy-official-reference")).toBeNull();
+    expect(screen.queryByTestId("gis-pipe-details")).toBeNull();
+    expect(screen.queryByText(/ไม่มีเหตุแรงดันตก/)).toBeNull();
     // Entering the GIS view selects the bound pump so SEC (2.3) rides the same state.
-    await waitFor(() => expect(screen.getByTestId("energy-sec-live")).toHaveTextContent("0.253"));
+    await waitFor(() => expect(screen.getByTestId("sec-card")).toHaveTextContent("0.253"));
   });
 
   it("loads the 19-pipe focus first and lazy-loads the 9,273-pipe overview only on demand", async () => {
@@ -418,15 +425,15 @@ describe("OperationsTwinScreen GIS view", () => {
     );
   });
 
-  it("keeps selected focus-pipe details when the optional overview request fails", async () => {
+  it("keeps the selected focus pipe on the map when the optional overview request fails", async () => {
     stubFetch({ fullNetworkStatus: 503 });
     await openGisView();
     await waitFor(() => expect(screen.getByTestId("gis-network-view")).toBeInTheDocument());
     fireEvent.click(screen.getByTestId("gis-device-marker"));
-    await waitFor(() => expect(screen.getByTestId("gis-pipe-details")).toHaveTextContent("4926"));
+    await waitFor(() => expect(screen.getByTestId("gis-network-view")).toHaveAttribute("data-selected-pipe", "4926"));
     fireEvent.click(screen.getByRole("button", { name: /Rayong overview · 9,273 pipes/ }));
     await waitFor(() => expect(screen.getByText(/ยังคงแสดง Map Ta Phut focus/)).toBeInTheDocument());
-    expect(screen.getByTestId("gis-pipe-details")).toHaveTextContent("4926");
+    expect(screen.getByTestId("gis-network-view")).toHaveAttribute("data-selected-pipe", "4926");
   });
 
   it("lets the operator cancel a stalled overview request without a late scope change", async () => {
@@ -539,15 +546,15 @@ describe("OperationsTwinScreen GIS view", () => {
     );
   });
 
-  it("shows the pipe-details prompt and wires marker click → bound pipe's REAL attributes", async () => {
+  it("wires marker click to the bound pipe highlight without adding a normal-state detail pane", async () => {
     stubFetch();
     await openGisView();
     await waitFor(() => expect(screen.getByTestId("gis-network-view")).toBeInTheDocument());
-    const details = screen.getByTestId("gis-pipe-details");
-    expect(details).toHaveTextContent(/คลิกท่อบนแผนที่/);
+    expect(screen.queryByTestId("gis-pipe-details")).toBeNull();
     fireEvent.click(screen.getByTestId("gis-device-marker"));
-    await waitFor(() => expect(screen.getByTestId("gis-pipe-details")).toHaveTextContent("4926"));
-    expect(screen.getByTestId("gis-pipe-details")).toHaveTextContent(/การจับคู่จำลอง/);
+    await waitFor(() =>
+      expect(screen.getByTestId("gis-network-view")).toHaveAttribute("data-selected-pipe", "4926"),
+    );
   });
 
   it("re-entering the GIS view re-selects the bound pump, even after another was selected", async () => {
@@ -558,10 +565,10 @@ describe("OperationsTwinScreen GIS view", () => {
     render(<OperationsTwinScreen />);
     await waitFor(() => expect(screen.getByRole("tablist")).toBeInTheDocument());
 
-    // First GIS entry: selection snaps to the bound P-2, energy card shows its SEC.
+    // First GIS entry: selection snaps to the bound P-2, the sole SEC card shows its value.
     fireEvent.click(screen.getByRole("tab", { name: /แผนที่ GIS มาบตาพุด/ }));
     await waitFor(() =>
-      expect(screen.getByTestId("energy-sec-live")).toHaveTextContent("0.253"),
+      expect(screen.getByTestId("sec-card")).toHaveTextContent("0.253"),
     );
 
     // Back on the logical view, select a DIFFERENT pump.
@@ -572,7 +579,7 @@ describe("OperationsTwinScreen GIS view", () => {
     // Re-enter GIS: it must re-select the binding, not carry P-9's SEC beside real geometry.
     fireEvent.click(screen.getByRole("tab", { name: /แผนที่ GIS มาบตาพุด/ }));
     await waitFor(() =>
-      expect(screen.getByTestId("energy-sec-live")).toHaveTextContent("0.253"),
+      expect(screen.getByTestId("sec-card")).toHaveTextContent("0.253"),
     );
     expect(screen.getByTestId("sec-card")).toHaveTextContent("P-2");
   });
@@ -660,6 +667,37 @@ describe("OperationsTwinScreen GIS view", () => {
         "data-highlighted-pipes",
         "",
       ),
+    );
+  });
+
+  it("carries a logical-view pressure incident into GIS without losing its pipe or impact zone", async () => {
+    stubFetch({ enrichedImpact: true });
+    render(<OperationsTwinScreen />);
+    await waitFor(() => expect(screen.getByTestId("twin-schematic")).toBeInTheDocument());
+    const socket = sockets[0];
+    act(() => socket.open());
+    act(() =>
+      socket.send({
+        event_version: 1,
+        kind: "status",
+        asset_id: "P-2",
+        signal: "pressure_bar",
+        status: "critical",
+        value: 1.0,
+        observed_at: "2026-08-05T10:00:00Z",
+      }),
+    );
+    await screen.findByRole("alertdialog");
+    fireEvent.click(screen.getByRole("button", { name: "รับทราบ" }));
+    fireEvent.click(screen.getByRole("tab", { name: /แผนที่ GIS มาบตาพุด/ }));
+    await waitFor(() =>
+      expect(screen.getByTestId("gis-network-view")).toHaveAttribute(
+        "data-highlighted-pipes",
+        "4926",
+      ),
+    );
+    await waitFor(() =>
+      expect(screen.getByTestId("gis-network-view")).toHaveAttribute("data-impact-zone", "true"),
     );
   });
 

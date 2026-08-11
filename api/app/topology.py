@@ -19,6 +19,8 @@ from .models import (
     AffectedCustomer,
     DemoCustomerDetail,
     DemoMeterReading,
+    EquipmentStatusItem,
+    EquipmentStatusResponse,
     ImpactResponse,
     ImpactZoneCollection,
     ImpactZoneFeature,
@@ -34,6 +36,7 @@ from .models import (
 #: second, independent bound so a pathological seed cannot make one request walk a huge
 #: graph while holding a pool connection.
 MAX_TRAVERSAL_DEPTH = 64
+EQUIPMENT_DEMO_COUNT = 10
 
 # Presentation semantics for the seed-owned SIMULATED process graph. Unknown/operator-added
 # nodes remain visible as honest generic junctions; the API never guesses equipment semantics.
@@ -123,6 +126,36 @@ def load_topology(pool: ConnectionPool) -> TwinTopology:
     ]
 
     return TwinTopology(nodes=nodes, pipes=pipes, devices=devices)
+
+
+def load_equipment_status(pool: ConnectionPool) -> EquipmentStatusResponse:
+    """Ten real roster identities for the demo bento, with persisted health or honest no-data.
+
+    P-2 and V-9 lead the deterministic roster because they are the two process-twin devices.
+    The remaining identities come from the real imported device table; no placeholder equipment
+    is invented merely to reach the presentation contract.
+    """
+    with pool.connection() as conn, conn.cursor() as cur:
+        cur.execute(
+            "SELECT asset_id, kind FROM device "
+            "ORDER BY CASE asset_id WHEN 'P-2' THEN 0 WHEN 'V-9' THEN 1 ELSE 2 END, asset_id "
+            "LIMIT %s",
+            (EQUIPMENT_DEMO_COUNT,),
+        )
+        rows = cur.fetchall()
+    asset_ids = [row[0] for row in rows]
+    statuses = latest_statuses(
+        pool, asset_ids, warning_below=WARNING_BELOW, critical_below=CRITICAL_BELOW
+    )
+    equipment = [
+        EquipmentStatusItem(
+            asset_id=row[0],
+            kind=row[1],
+            status=statuses.get(row[0], "nodata"),
+        )
+        for row in rows
+    ]
+    return EquipmentStatusResponse(total=len(equipment), equipment=equipment)
 
 
 def downstream_customers(

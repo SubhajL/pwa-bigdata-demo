@@ -180,6 +180,43 @@ def test_topology_route_serves_geometry_from_the_database(client: TestClient) ->
     assert body["simulated"] is True
 
 
+def test_equipment_status_demo_returns_exactly_ten_real_roster_devices(client: TestClient) -> None:
+    """The bento roster is API-owned: the UI must never invent eight placeholder devices."""
+    with client:
+        response = client.get("/api/twin/equipment-status")
+    assert response.status_code == 200
+    body = response.json()
+    assert body["total"] == len(body["equipment"]) == 10
+    assert body["simulated"] is True
+    ids = [item["asset_id"] for item in body["equipment"]]
+    assert len(ids) == len(set(ids))
+    assert {"P-2", "V-9"}.issubset(ids)
+    assert all(
+        item["status"] in {"normal", "warning", "critical", "nodata"}
+        for item in body["equipment"]
+    )
+
+
+def test_equipment_status_demo_fails_closed_when_roster_has_fewer_than_ten(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app import topology
+    from app.models import EquipmentStatusItem, EquipmentStatusResponse
+
+    short = EquipmentStatusResponse(
+        total=9,
+        equipment=[
+            EquipmentStatusItem(asset_id=f"DEMO-{index}", kind="pump", status="nodata")
+            for index in range(9)
+        ],
+    )
+    monkeypatch.setattr(topology, "load_equipment_status", lambda _pool: short)
+    with client:
+        response = client.get("/api/twin/equipment-status")
+    assert response.status_code == 503
+    assert "exactly 10" in response.json()["detail"]
+
+
 def test_impact_route_is_basic_and_never_the_five_when_feature_off(client: TestClient) -> None:
     """Feature off (the default): the last leg's 80 accounts, basic shape, enriched fields null,
     and NEVER the retired five 72-1-* rows."""

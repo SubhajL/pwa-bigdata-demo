@@ -77,7 +77,10 @@ export function DemoScenarioPanel({ target = "P-2" }: DemoScenarioPanelProps): J
   return (
     <Card data-testid="demo-scenario-panel">
       <CardHeader className="flex flex-row items-center justify-between gap-2">
-        <CardTitle className="text-title">สาธิตเหตุการณ์</CardTitle>
+        <CardTitle className="flex flex-col text-title">
+          <span>Simulation Director</span>
+          <span className="text-dense font-normal text-on-surface-variant">สาธิตเหตุการณ์</span>
+        </CardTitle>
         <SimulatedBadge />
       </CardHeader>
       <CardContent>

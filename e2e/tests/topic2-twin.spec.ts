@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
-import { apiJson } from "../lib/api";
+import { apiJson, postScenario } from "../lib/api";
 
 // Topic ๒ — Real-time Digital Twin (35 pts).
 //
@@ -69,11 +69,19 @@ test("2.4 — pressure-drop impact joins pipe topology to affected customers (it
   );
   expect(impact.count).toBeGreaterThan(0);
   expect(impact.affected_pipe_ids.length).toBeGreaterThan(1);
-  // The ImpactPanel is present on the twin (renders the customer list when a drop is active).
-  // Match the CardTitle EXACTLY: PR-J's "ดูรายชื่อผู้ใช้น้ำที่ได้รับผลกระทบ" drawer button contains
-  // this phrase, so a substring getByText resolves to 2 elements once MTP impact is enabled.
-  await page.goto("/operations");
-  await expect(page.getByText("ผู้ใช้น้ำที่ได้รับผลกระทบ", { exact: true })).toBeVisible();
+  // An active drop opens only a summary. Customer identities stay behind an explicit action.
+  try {
+    await postScenario("normal");
+    await page.goto("/operations");
+    await expect(page.getByText("เชื่อมต่อแล้ว")).toBeVisible({ timeout: 15_000 });
+    await postScenario("pressure_drop");
+    const alert = page.getByRole("alertdialog");
+    await expect(alert).toBeVisible();
+    await expect(alert.getByTestId("low-pressure-area")).toBeVisible();
+    await expect(page.getByTestId("impact-customer")).toHaveCount(0);
+  } finally {
+    await postScenario("pressure_drop");
+  }
 });
 
 test("2.5 — the twin renders ≥3 distinct components (source-structure corroboration)", async ({ page }) => {

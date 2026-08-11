@@ -17,6 +17,7 @@ from ..gis import GisBundle, build_cache_headers, etag_matches
 from ..models import (
     BandsResponse,
     DemoCustomerDetail,
+    EquipmentStatusResponse,
     GisManifest,
     ImpactResponse,
     ImpactZoneCollection,
@@ -116,6 +117,24 @@ def twin_topology(request: Request) -> TwinTopology:
     if pool is None:
         raise HTTPException(status_code=503, detail="database not configured")
     return load_topology(pool)
+
+
+@router.get(
+    "/api/twin/equipment-status",
+    response_model=EquipmentStatusResponse,
+    summary="Ten-device equipment status demo",
+)
+def twin_equipment_status(request: Request) -> EquipmentStatusResponse:
+    """Real roster identities with simulated latest-health status for the bento overview."""
+    from ..topology import load_equipment_status
+
+    pool = getattr(request.app.state, "pool", None)
+    if pool is None:
+        raise HTTPException(status_code=503, detail="database not configured")
+    response = load_equipment_status(pool)
+    if response.total != 10 or len(response.equipment) != 10:
+        raise HTTPException(status_code=503, detail="equipment demo requires exactly 10 devices")
+    return response
 
 
 @router.get(

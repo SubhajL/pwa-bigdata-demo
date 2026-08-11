@@ -11,12 +11,12 @@ The retained TOR scan identity and bilingual Appendix 13 reconciliation are reco
 
 **Status legend:** ✅ done · ◑ partial · ❌ not yet.
 
-**Refreshed 2026-08-08 (closure).** The three demo topics are on screen (topic ๒ = PR-7,
+**Refreshed 2026-08-11.** The three demo topics are on screen (topic ๒ = PR-7,
 topic ๑ = PR-8, topic ๓ = PR-9), and all 16 scored items have implementation paths connected to
-their runtime entry points: **16/16 built and wired**. The current warm Playwright suite (37 specs
-including the demo-director transitions and the PR-J click-to-200 journey; the six
-`PIPE_GIS_ENABLED`-gated proofs in `topic2-gis.spec.ts` — the four real-geometry proofs plus two
-PR-J GIS-view checks — self-skip while GIS is off — PR-H lands dark) protects the strongest live paths, including the timed
+their runtime entry points: **16/16 built and wired**. The current warm Playwright suite (38 specs
+including the demo-director transitions and the PR-J click-to-200 journey; the eight
+`PIPE_GIS_ENABLED`-gated proofs in `topic2-gis.spec.ts` now include the Director-to-GIS handoff
+and PR-J GIS-view checks; they self-skip while GIS is off — PR-H lands dark) protects the strongest live paths, including the timed
 band `warning` → model `critical` → recovery sequence and the literal operator/DOM oracles for
 topic ๓; their exact-merged-SHA acceptance is recorded below.
 
@@ -71,11 +71,11 @@ Neither blocks the five Topic-3 rows accepted (Gate A1) at `PIPE_GIS_ENABLED=0`.
 | 3.5 | Prioritized Worklist (5) | ✅ accepted (Gate A1); first-three rendered↔API row oracle delivered (PR-E) | PR-5, screen PR-9 | `topic3 3.5` (first-three rendered↔API, visible cells) |
 | 3.6 | Root Cause Analysis (5) | ✅ accepted (Gate A1); induced rendered-cause variation oracle delivered (PR-E) | PR-4/PR-5, screen PR-9 | `topic3 3.6` + `3.6b` (induced top-cause change) |
 
-**Implementation coverage: 16/16 built and wired.** Current automated evidence is 37 Playwright
+**Implementation coverage: 16/16 built and wired.** Current automated evidence is 38 Playwright
 specs, including a global SIMULATED-marker check, the demo-director transitions plus the PR-J
 clickable low-pressure journey in `scenario-transitions.spec.ts`, and the PR-H GIS view specs in
-`topic2-gis.spec.ts` (dark-landing UX always; the six `PIPE_GIS_ENABLED`-gated proofs — the four
-real-geometry proofs plus two PR-J GIS-view checks — run only on a locally GIS-enabled stack and
+`topic2-gis.spec.ts` (dark-landing UX always; the `PIPE_GIS_ENABLED`-gated proofs — including the
+real-geometry, Director-to-GIS, and PR-J GIS-view checks — run only on a locally GIS-enabled stack and
 remain optional — NOT part of the scored evidence; the local-display permission grant does not
 promote them, and the scored 16 items are accepted at `PIPE_GIS_ENABLED=0`). The PR-D/PR-E literal
 oracles are DELIVERED and ACCEPTED at **Gate A1 @ `b596846`** (a complete single-SHA acceptance),

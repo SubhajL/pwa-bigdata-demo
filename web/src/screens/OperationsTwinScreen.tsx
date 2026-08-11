@@ -8,16 +8,16 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Skeleton } from "@/components/ui/skeleton";
 import { AffectedCustomerDrawer } from "@/features/twin/AffectedCustomerDrawer";
 import { DemoScenarioPanel } from "@/features/twin/DemoScenarioPanel";
-import { EnergyContextCard } from "@/features/twin/EnergyContextCard";
-import { availabilityFromError, highlightedPipeIds, selectedPipeFeature } from "@/features/twin/gisAdapter";
-import { GisPipeDetails } from "@/features/twin/GisPipeDetails";
+import { EquipmentStatusBento } from "@/features/twin/EquipmentStatusBento";
+import { availabilityFromError, highlightedPipeIds } from "@/features/twin/gisAdapter";
 import { GisScopeSwitcher } from "@/features/twin/GisScopeSwitcher";
 import { LazyChunkBoundary } from "@/features/twin/LazyChunkBoundary";
-import { ImpactPanel } from "@/features/twin/ImpactPanel";
+import {
+  PressureIncidentAlert,
+  type PressureNotice,
+} from "@/features/twin/PressureIncidentAlert";
 import { ProcessSchematic } from "@/features/twin/ProcessSchematic";
 import { SecTooltip } from "@/features/twin/SecTooltip";
-import { StatusCounters } from "@/features/twin/StatusCounters";
-import { TwinProvenanceLegend } from "@/features/twin/TwinProvenanceLegend";
 import { TwinViewSwitcher } from "@/features/twin/TwinViewSwitcher";
 import { TWIN_CONFIG } from "@/features/twin/twin.config";
 import { useTwinSocket } from "@/features/twin/useTwinSocket";
@@ -25,6 +25,7 @@ import {
   deriveStatus,
   fetchBands,
   fetchCustomerDetail,
+  fetchEquipmentStatus,
   fetchGisManifest,
   fetchGisNetwork,
   fetchImpact,
@@ -39,6 +40,7 @@ import type {
   BandsResponse,
   DemoCustomerDetail,
   DeviceLiveState,
+  EquipmentStatusResponse,
   GisAvailability,
   GisCamera,
   GisManifest,
@@ -74,6 +76,10 @@ interface PressureIncident {
   readonly key: string;
 }
 
+type PressureNoticeState =
+  | { readonly kind: "incident"; readonly assetId: string; readonly incidentKey: string }
+  | { readonly kind: "recovered"; readonly assetId: string };
+
 /**
  * Operations / SCADA digital twin (scored items 2.1–2.5).
  *
@@ -93,11 +99,16 @@ export function OperationsTwinScreen(): JSX.Element {
   );
 
   const [topology, setTopology] = useState<TwinTopology | null>(null);
+  const [equipmentStatus, setEquipmentStatus] = useState<EquipmentStatusResponse | null>(null);
+  const [equipmentUnavailable, setEquipmentUnavailable] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [sec, setSec] = useState<SecResponse | null>(null);
   const [impact, setImpact] = useState<ImpactResponse | null>(null);
   const [impactIncidentKey, setImpactIncidentKey] = useState<string | null>(null);
+  const [impactFailedIncidentKey, setImpactFailedIncidentKey] = useState<string | null>(null);
+  const [impactRetry, setImpactRetry] = useState(0);
+  const [pressureNotice, setPressureNotice] = useState<PressureNoticeState | null>(null);
   const [resyncTick, setResyncTick] = useState(0);
 
   // The GIS view (PR-H). Loaded lazily on first switch — a dark stack (404) or a broken
@@ -138,10 +149,21 @@ export function OperationsTwinScreen(): JSX.Element {
     let cancelled = false;
     void (async (): Promise<void> => {
       try {
-        const [topo, band] = await Promise.all([fetchTopology(), fetchBands()]);
+        const [topo, band, equipment] = await Promise.all([
+          fetchTopology(),
+          fetchBands(),
+          fetchEquipmentStatus().catch(() => null),
+        ]);
         if (cancelled) return;
         setTopology(topo);
         setBands(band);
+        if (validEquipmentStatus(equipment)) {
+          setEquipmentStatus(equipment);
+          setEquipmentUnavailable(false);
+        } else {
+          setEquipmentStatus(null);
+          setEquipmentUnavailable(true);
+        }
         setSelected((current) => {
           if (current != null && topo.devices.some((device) => device.asset_id === current)) {
             return current;
@@ -292,17 +314,23 @@ export function OperationsTwinScreen(): JSX.Element {
 
   // The merged status per device: live frames win; a device with no live `health` frame falls
   // back to its topology (persisted-health) status as the baseline.
-  const statusOf = useCallback(
-    (assetId: string): StatusKind => {
+  const statusWithBaseline = useCallback(
+    (assetId: string, baseline: StatusKind): StatusKind => {
       const live: DeviceLiveState | undefined = byAsset.get(assetId);
-      const baseline = topology?.devices.find((d) => d.asset_id === assetId)?.status ?? "nodata";
       const merged: DeviceLiveState = {
         perSignal: live?.perSignal ?? {},
         health: live?.health ?? { status: baseline, value: null, observed_at: null },
       };
       return deriveStatus(merged);
     },
-    [byAsset, topology],
+    [byAsset],
+  );
+  const statusOf = useCallback(
+    (assetId: string): StatusKind => {
+      const baseline = topology?.devices.find((d) => d.asset_id === assetId)?.status ?? "nodata";
+      return statusWithBaseline(assetId, baseline);
+    },
+    [statusWithBaseline, topology],
   );
 
   // The active pressure drop: the device whose current pressure_bar frame is a drop. A recovery
@@ -333,6 +361,20 @@ export function OperationsTwinScreen(): JSX.Element {
   }, [topology, bands, byAsset]);
   const droppedAsset = activeIncident?.assetId ?? null;
   const incidentKey = activeIncident?.key ?? null;
+  const previousIncident = useRef<PressureIncident | null>(null);
+  useEffect(() => {
+    const previous = previousIncident.current;
+    if (activeIncident != null && previous?.key !== activeIncident.key) {
+      setPressureNotice({
+        kind: "incident",
+        assetId: activeIncident.assetId,
+        incidentKey: activeIncident.key,
+      });
+    } else if (activeIncident == null && previous != null) {
+      setPressureNotice({ kind: "recovered", assetId: previous.assetId });
+    }
+    previousIncident.current = activeIncident;
+  }, [activeIncident]);
 
   // Fetch impact for the dropped asset's outgoing pipes; a newer drop/clear supersedes the
   // previous via the request token. setState happens ONLY in the async callback (never
@@ -355,11 +397,15 @@ export function OperationsTwinScreen(): JSX.Element {
         // `zone` survives, and the breakdown must be exact regardless of per-pipe result order.
         setImpact(mergeImpactResults(results, pipeIds[0]));
         setImpactIncidentKey(incidentKey);
+        setImpactFailedIncidentKey(null);
       } catch {
-        if (token === impactReq.current) setImpactIncidentKey(null);
+        if (token === impactReq.current) {
+          setImpactIncidentKey(null);
+          setImpactFailedIncidentKey(incidentKey);
+        }
       }
     })();
-  }, [droppedAsset, incidentKey, topology]);
+  }, [droppedAsset, impactRetry, incidentKey, topology]);
 
   // SEC for the selected device; a newer selection supersedes the previous. Again, setState
   // only in the async callback; loading is derived from whether `sec` is for `selected`.
@@ -386,7 +432,9 @@ export function OperationsTwinScreen(): JSX.Element {
   // Render-derived: show impact/affected only while a drop is active AND the fetched impact belongs
   // to that exact episode (so a cleared or superseded drop shows nothing, with no reset-setState).
   const activeImpact = incidentKey != null && impactIncidentKey === incidentKey ? impact : null;
-  const impactLoading = incidentKey != null && impactIncidentKey !== incidentKey;
+  const impactError = incidentKey != null && impactFailedIncidentKey === incidentKey;
+  const impactLoading =
+    incidentKey != null && impactIncidentKey !== incidentKey && !impactError;
   const affectedPipeIds: ReadonlySet<string> = useMemo(
     () => new Set(activeImpact?.affected_pipe_ids ?? []),
     [activeImpact],
@@ -399,8 +447,14 @@ export function OperationsTwinScreen(): JSX.Element {
   // (open to the list, never a stale detail). setState in an event handler — not an effect — so
   // recovery clearing stays render-derived.
   const openImpactDrawer = useCallback((): void => {
+    setPressureNotice(null);
     setSelectedCustomerId(null);
     setOpenForIncidentKey(incidentKey);
+  }, [incidentKey]);
+  const retryImpact = useCallback((): void => {
+    if (incidentKey == null) return;
+    setImpactFailedIncidentKey(null);
+    setImpactRetry((current) => current + 1);
   }, [incidentKey]);
   // Derived detail view-state (like SEC): a settled outcome counts only when its id matches the
   // current selection. `loading` = no settled outcome yet; `error` = settled but failed (detail
@@ -486,9 +540,13 @@ export function OperationsTwinScreen(): JSX.Element {
   );
 
   const stale = connection === "reconnecting" || connection === "closed" || connection === "disabled";
-  const statuses = useMemo(
-    () => (topology?.devices ?? []).map((d) => statusOf(d.asset_id)),
-    [topology, statusOf],
+  const equipment = useMemo(
+    () =>
+      (equipmentStatus?.equipment ?? []).map((item) => ({
+        ...item,
+        status: statusWithBaseline(item.asset_id, item.status),
+      })),
+    [equipmentStatus, statusWithBaseline],
   );
 
   return (
@@ -522,7 +580,21 @@ export function OperationsTwinScreen(): JSX.Element {
               <StatusChip kind="warning" /> ข้อมูลไม่เป็นปัจจุบัน · แสดงสถานะล่าสุดที่ทราบ
             </p>
           )}
-          <StatusCounters statuses={statuses} simulated={topology.simulated} />
+          {equipmentStatus != null && (
+            <EquipmentStatusBento
+              equipment={equipment}
+              total={equipmentStatus.total}
+              simulated={equipmentStatus.simulated}
+            />
+          )}
+          {equipmentUnavailable && (
+            <Alert variant="error" data-testid="equipment-status-unavailable">
+              <AlertTitle>Equipment Status Demo ไม่พร้อมใช้งาน</AlertTitle>
+              <AlertDescription>
+                ต้องมีรายการอุปกรณ์ครบ 10 รายการ ระบบจึงจะไม่แสดงยอดรวมที่ขัดแย้งกัน
+              </AlertDescription>
+            </Alert>
+          )}
           <div className="mt-4">
             <TwinViewSwitcher view={view} onChange={changeView} />
           </div>
@@ -543,7 +615,6 @@ export function OperationsTwinScreen(): JSX.Element {
               />
               <div className="flex flex-col gap-4">
                 {selected != null && <SecTooltip assetId={selected} sec={displayedSec} loading={secLoading} />}
-                <ImpactPanel impact={activeImpact} loading={impactLoading} onOpenDrawer={openImpactDrawer} />
                 {/* Renders ONLY when the API reports DEMO_CONTROLS on (self-hiding). */}
                 <DemoScenarioPanel />
               </div>
@@ -551,31 +622,29 @@ export function OperationsTwinScreen(): JSX.Element {
           ) : (
             <div role="tabpanel" id="twin-panel-gis" aria-labelledby="twin-tab-gis">
               <GisViewSection
-              availability={gisAvailability}
-              onRetry={retryGis}
-              manifest={gisManifest}
-              network={gisNetworks[gisScope] ?? null}
-              scope={gisScope}
-              loadingScope={gisLoadingScope}
-              scopeError={gisScopeError}
-              onChangeScope={changeGisScope}
-              initialCamera={gisCameras[gisScope] ?? null}
-              onCameraChange={rememberGisCamera}
-              markerStatus={
-                gisManifest != null
-                  ? statusOf(gisManifest.demo_binding.scenario_asset_id)
-                  : "nodata"
-              }
-              highlighted={highlightedGis}
-              gisPipe={gisPipe}
-              onSelectPipe={setGisPipe}
-              selected={selected}
-              displayedSec={displayedSec}
-              secLoading={secLoading}
-              activeImpact={activeImpact}
-              impactLoading={impactLoading}
-              onOpenImpact={openImpactDrawer}
-              impactZone={activeImpact != null ? impactZone : null}
+                availability={gisAvailability}
+                onRetry={retryGis}
+                manifest={gisManifest}
+                network={gisNetworks[gisScope] ?? null}
+                scope={gisScope}
+                loadingScope={gisLoadingScope}
+                scopeError={gisScopeError}
+                onChangeScope={changeGisScope}
+                initialCamera={gisCameras[gisScope] ?? null}
+                onCameraChange={rememberGisCamera}
+                markerStatus={
+                  gisManifest != null
+                    ? statusOf(gisManifest.demo_binding.scenario_asset_id)
+                    : "nodata"
+                }
+                highlighted={highlightedGis}
+                gisPipe={gisPipe}
+                onSelectPipe={setGisPipe}
+                selected={selected}
+                displayedSec={displayedSec}
+                secLoading={secLoading}
+                onOpenImpact={openImpactDrawer}
+                impactZone={activeImpact != null ? impactZone : null}
               />
             </div>
           )}
@@ -601,8 +670,39 @@ export function OperationsTwinScreen(): JSX.Element {
           onSelectCustomer={setSelectedCustomerId}
         />
       )}
+      {pressureNotice != null &&
+        (pressureNotice.kind === "recovered" || pressureNotice.incidentKey === incidentKey) && (
+          <PressureIncidentAlert
+            notice={pressureNoticeView(pressureNotice, activeImpact, impactLoading, impactError)}
+            onOpenCustomers={openImpactDrawer}
+            onRetryCustomers={retryImpact}
+            onAcknowledge={() => setPressureNotice(null)}
+          />
+        )}
     </div>
   );
+}
+
+function validEquipmentStatus(
+  response: EquipmentStatusResponse | null,
+): response is EquipmentStatusResponse {
+  return response != null && response.total === 10 && response.equipment.length === 10;
+}
+
+function pressureNoticeView(
+  notice: PressureNoticeState,
+  impact: ImpactResponse | null,
+  loading: boolean,
+  error: boolean,
+): PressureNotice {
+  if (notice.kind === "recovered") return notice;
+  return {
+    kind: "incident",
+    assetId: notice.assetId,
+    affectedCount: impact?.count ?? null,
+    loading,
+    error,
+  };
 }
 
 interface GisViewSectionProps {
@@ -623,8 +723,6 @@ interface GisViewSectionProps {
   readonly selected: string | null;
   readonly displayedSec: SecResponse | null;
   readonly secLoading: boolean;
-  readonly activeImpact: ImpactResponse | null;
-  readonly impactLoading: boolean;
   readonly onOpenImpact: () => void;
   readonly impactZone: ImpactZoneCollection | null;
 }
@@ -654,8 +752,6 @@ function GisViewSection({
   selected,
   displayedSec,
   secLoading,
-  activeImpact,
-  impactLoading,
   onOpenImpact,
   impactZone,
 }: GisViewSectionProps): JSX.Element {
@@ -717,52 +813,41 @@ function GisViewSection({
           <AlertDescription>{scopeError}</AlertDescription>
         </Alert>
       )}
-      <div className="grid gap-4 lg:grid-cols-[2fr_1fr]">
-      <LazyChunkBoundary
-        fallback={
-          <div className="h-[560px] w-full" data-testid="gis-chunk-failed">
-            <Alert variant="error">
-              <AlertTitle>ไม่สามารถโหลดโมดูลแผนที่ได้</AlertTitle>
-              <AlertDescription>
-                โปรดรีเฟรชหน้าเพื่อโหลดใหม่ · ระบบจะไม่แสดงภาพทดแทน — แผนผังกระบวนการยังใช้งานได้
-              </AlertDescription>
-            </Alert>
-          </div>
-        }
-      >
-        <Suspense fallback={<Skeleton className="h-[560px] w-full" />}>
-          <GisNetworkView
-            manifest={manifest}
-            network={network}
-            scope={scope}
-            initialCamera={initialCamera}
-            onCameraChange={onCameraChange}
-            markerStatus={markerStatus}
-            highlightedPipeIds={highlighted}
-            selectedPipeId={gisPipe}
-            onSelectPipe={onSelectPipe}
-            impactZone={impactZone}
-            onOpenImpact={onOpenImpact}
-          />
-        </Suspense>
-      </LazyChunkBoundary>
-      <div className="flex flex-col gap-4">
-        {selected != null && (
-          <SecTooltip assetId={selected} sec={displayedSec} loading={secLoading} />
-        )}
-        <EnergyContextCard
-          sec={displayedSec}
-          loading={secLoading}
-          reference={manifest.energy_reference}
-        />
-        <GisPipeDetails
-          feature={selectedPipeFeature(network, gisPipe)}
-          boundPipeId={manifest.demo_binding.pipe_id}
-        />
-        <ImpactPanel impact={activeImpact} loading={impactLoading} onOpenDrawer={onOpenImpact} />
-        <TwinProvenanceLegend />
-        <DemoScenarioPanel />
-      </div>
+      <div data-testid="gis-layout" className="grid gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(18rem,1fr)]">
+        <LazyChunkBoundary
+          fallback={
+            <div className="h-[560px] w-full" data-testid="gis-chunk-failed">
+              <Alert variant="error">
+                <AlertTitle>ไม่สามารถโหลดโมดูลแผนที่ได้</AlertTitle>
+                <AlertDescription>
+                  โปรดรีเฟรชหน้าเพื่อโหลดใหม่ · ระบบจะไม่แสดงภาพทดแทน — แผนผังกระบวนการยังใช้งานได้
+                </AlertDescription>
+              </Alert>
+            </div>
+          }
+        >
+          <Suspense fallback={<Skeleton className="h-[560px] w-full" />}>
+            <GisNetworkView
+              manifest={manifest}
+              network={network}
+              scope={scope}
+              initialCamera={initialCamera}
+              onCameraChange={onCameraChange}
+              markerStatus={markerStatus}
+              highlightedPipeIds={highlighted}
+              selectedPipeId={gisPipe}
+              onSelectPipe={onSelectPipe}
+              impactZone={impactZone}
+              onOpenImpact={onOpenImpact}
+            />
+          </Suspense>
+        </LazyChunkBoundary>
+        <div className="flex flex-col gap-4">
+          {selected != null && (
+            <SecTooltip assetId={selected} sec={displayedSec} loading={secLoading} />
+          )}
+          <DemoScenarioPanel />
+        </div>
       </div>
     </div>
   );
